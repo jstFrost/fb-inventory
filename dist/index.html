@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Inventory</title>
+  <style>
+    @font-face { font-family:"Cinzel"; src:url("./fonts/Cinzel-Variable.ttf") format("truetype"); font-weight:400 900; font-display:swap; }
+    @font-face { font-family:"Spectral"; src:url("./fonts/Spectral-Regular.ttf") format("truetype"); font-weight:400; font-display:swap; }
+    :root {
+      --gold:#d2b982; --gold-hi:#f1e4c8; --gold-mid:#aa8a58; --dim:rgba(210,185,130,.15); --edge:rgba(210,185,130,.3);
+      --text:#ece2cc; --soft:rgba(236,226,204,.7); --faint:rgba(236,226,204,.5); --danger:#ef705b;
+      --r-basic:#7a7266; --r-common:#5fd24a; --r-rare:#3fa0ff; --r-epic:#b46bff; --r-legendary:#ffb02e;
+      --line:linear-gradient(90deg,transparent,#5f5239 16%,#9d8154 37%,#e4d0a5 50%,#9d8154 63%,#5f5239 84%,transparent);
+      --btn:linear-gradient(180deg,#f0dfb9,#c6a970 52%,#9c7b49);
+      --serif:"Spectral",Georgia,serif; --display:"Cinzel",Georgia,serif; --cell:66px;
+    }
+    * { box-sizing:border-box; }
+    [hidden] { display:none !important; }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:transparent; color:var(--text); font-family:var(--serif); user-select:none; }
+    body { display:grid; place-items:center; background:rgba(5,7,6,.7); }
+    body.dragging, body.dragging * { cursor:grabbing !important; }
+    .shell { position:relative; display:flex; flex-direction:column; gap:12px; width:max-content; max-width:calc(100vw - 24px); max-height:94vh; padding:22px 24px 16px;
+      border:1px solid var(--edge); border-radius:5px; background:linear-gradient(145deg,#191b16,#11130f 42%,#0a0c0b); box-shadow:0 24px 60px rgba(0,0,0,.8); animation:in .14s ease-out; }
+    @keyframes in { from { opacity:0; transform:translateY(6px) } }
+    .shell:before { content:""; position:absolute; inset:5px; border:1px solid var(--dim); border-radius:3px; pointer-events:none; }
+    .crest { position:absolute; left:50%; margin-left:-36px; width:72px; height:22px; pointer-events:none; }
+    .crest svg { width:100%; height:100%; display:block; overflow:visible; }
+    .crest.top { top:-19px; } .crest.bot { bottom:-19px; transform:scaleY(-1); }
+    .brace { position:absolute; top:50%; width:16px; height:64px; margin-top:-32px; pointer-events:none; }
+    .brace.l { left:-12px; } .brace.r { right:-12px; transform:scaleX(-1); }
+    .head { display:flex; align-items:center; gap:16px; padding:0 4px 10px; background:var(--line) bottom/100% 1px no-repeat; }
+    .head h1 { margin:0; font:700 20px/1 var(--display); letter-spacing:.17em; text-transform:uppercase; color:var(--gold-hi); }
+    .who { font:italic 14px var(--serif); color:var(--faint); max-width:170px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .spacer { flex:1; }
+    #search { width:130px; padding:6px 9px; border:1px solid var(--dim); border-radius:3px; background:#0a0c0b; color:var(--text); font:13px var(--serif); outline:none; }
+    #search:focus { border-color:var(--gold); }
+    .coins { display:flex; align-items:center; gap:6px; font:600 14px var(--display); color:var(--gold-hi); }
+    .coins img { width:22px; height:22px; }
+    .weight { display:flex; align-items:center; gap:8px; font:600 11px var(--display); letter-spacing:.12em; text-transform:uppercase; color:var(--soft); }
+    .weight .bar { width:100px; height:7px; border-radius:5px; background:#080a09; border:1px solid var(--dim); overflow:hidden; }
+    .weight .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#79603a,#f1e2bd); }
+    .weight .bar.full i { background:var(--danger); }
+    .weight b { font:13px var(--serif); color:var(--text); letter-spacing:0; }
+    button { font-family:var(--display); cursor:pointer; }
+    .x { width:36px; height:36px; border:1px solid var(--edge); border-radius:4px; background:#101210; color:var(--gold); font-weight:700; }
+    .x:hover { background:var(--btn); color:#17140e; }
+    .body { display:flex; gap:12px; min-height:0; }
+    .panel { position:relative; min-width:0; padding:10px 12px 12px; border:1px solid var(--dim); border-radius:4px; background:#12140f; }
+    .title { display:flex; align-items:center; justify-content:center; gap:8px; min-height:22px; margin-bottom:8px; font:700 12px var(--display); letter-spacing:.18em; text-transform:uppercase; color:var(--gold); }
+    .title b { font:600 10px var(--display); color:var(--soft); }
+    .sc { width:58px; height:14px; flex:none; } .sc.r { transform:scaleX(-1); }
+    .equip { display:grid; grid-template-columns:var(--cell); gap:8px; justify-content:center; }
+    .grid { display:grid; grid-template-columns:repeat(6,var(--cell)); grid-auto-rows:var(--cell); gap:8px; align-content:start; max-height:calc(var(--cell) * 6 + 40px); overflow:hidden auto; scrollbar-width:none; contain:content; }
+    .grid::-webkit-scrollbar { display:none; }
+    #ground, #nearbyBox { width:calc(var(--cell) * 3 + 16px); }
+    #ground { grid-template-columns:repeat(3,var(--cell)); max-height:calc(var(--cell) * 3 + 16px); }
+    .slot { --r:transparent; position:relative; width:var(--cell); height:var(--cell); border-radius:4px; background:#0f110e; box-shadow:inset 0 0 0 1px rgba(236,226,204,.08), inset 0 -2px 0 var(--r); }
+    .slot.has { cursor:grab; }
+    .slot.has:hover, .slot.has:focus-visible { background:#1b1d17; box-shadow:inset 0 0 0 1px var(--gold), inset 0 -2px 0 var(--r); outline:none; }
+    .slot.target { background:#26241a; box-shadow:inset 0 0 0 2px var(--gold-hi); }
+    .slot.invalid { box-shadow:inset 0 0 0 2px var(--danger); }
+    .slot.lifted > .item, .slot.dim > .item { opacity:.2; }
+    .item { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px 4px 4px; pointer-events:none; }
+    .item img { width:38px; height:38px; object-fit:contain; }
+    .item .q { position:absolute; top:4px; right:6px; font:700 11px var(--display); color:var(--gold-hi); text-shadow:0 1px 2px #000; }
+    .item .lb { width:100%; margin-top:3px; font:11.5px/1.1 var(--serif); text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:rgba(240,232,214,.85); }
+    .n { position:absolute; bottom:3px; right:5px; font:700 9px var(--display); color:var(--gold); }
+    .ph { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; pointer-events:none; }
+    .ph img { width:40px; height:40px; object-fit:contain; opacity:.45; }
+    .ph span, .tag { font:600 9px var(--display); letter-spacing:.12em; text-transform:uppercase; color:var(--faint); }
+    .tag { position:absolute; bottom:3px; left:0; right:0; text-align:center; color:var(--gold); }
+    .hoodBtn { width:100%; margin-top:10px; padding:8px 4px; border:1px solid var(--dim); border-radius:3px; background:transparent; color:var(--gold); font:600 10px var(--display); letter-spacing:.12em; text-transform:uppercase; }
+    .hoodBtn:hover, .hoodBtn.up { background:rgba(210,185,130,.16); }
+    .chip { display:flex; align-items:center; gap:9px; margin-bottom:6px; padding:8px 10px; border-radius:4px; background:#0f110e; border:1px solid var(--dim); }
+    .chip.focus, .chip.target { border-color:var(--gold-hi); background:#26241a; }
+    .chip .av { width:24px; height:24px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--btn); color:#17140e; font:700 12px var(--display); }
+    .chip b { flex:1; min-width:0; font:600 11.5px var(--display); text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .chip i { font:normal 11px var(--serif); color:var(--faint); }
+    .empty { padding:10px; text-align:center; font:italic 12.5px var(--serif); color:var(--faint); }
+    .dropzone { margin-top:8px; padding:12px 6px; border:1px dashed var(--edge); border-radius:4px; text-align:center; font:600 10px var(--display); letter-spacing:.14em; text-transform:uppercase; color:var(--faint); }
+    .dropzone.target { color:var(--gold-hi); border-color:var(--gold-hi); background:rgba(210,185,130,.1); }
+    .foot { display:flex; justify-content:space-between; gap:12px; font:12px var(--serif); color:var(--faint); }
+    .foot kbd { padding:1px 5px; border:1px solid var(--edge); border-radius:3px; font:600 10px var(--display); color:var(--gold); }
+    .tip, .menu, .split { position:fixed; display:none; border-radius:4px; background:#14160f; border:1px solid var(--edge); box-shadow:0 12px 28px rgba(0,0,0,.7); }
+    .tip { left:0; top:0; z-index:40; max-width:260px; padding:10px 12px; pointer-events:none; }
+    .tip h4 { margin:0; font:700 13px var(--display); color:var(--gold-hi); }
+    .tip p { margin:6px 0 0; font:italic 12.5px/1.45 var(--serif); color:var(--soft); }
+    .tip .meta, .tip .rr { margin-top:4px; font:italic 11.5px var(--serif); color:var(--faint); }
+    .tip .hint { margin-top:6px; font:600 10px var(--display); letter-spacing:.08em; text-transform:uppercase; color:var(--gold); }
+    .menu { z-index:45; min-width:150px; padding:5px; }
+    .menu button { display:block; width:100%; padding:8px 12px; border:0; border-radius:3px; background:transparent; color:var(--text); font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; text-align:left; }
+    .menu button:hover, .menu button:focus-visible { background:var(--btn); color:#17140e; outline:none; }
+    .split { z-index:46; width:230px; padding:12px; }
+    .split h4 { margin:0 0 10px; font:700 11px var(--display); letter-spacing:.2em; text-transform:uppercase; color:var(--soft); }
+    .split .row, .split .btns { display:flex; align-items:center; gap:8px; }
+    .split .btns { margin-top:12px; }
+    .split input[type=range] { flex:1; min-width:0; accent-color:var(--gold); }
+    .split input[type=number] { width:62px; padding:5px; border:1px solid var(--dim); border-radius:4px; background:#0a0c0b; color:var(--text); font:600 13px var(--display); text-align:center; }
+    .split button { flex:1; padding:8px; border:1px solid var(--dim); border-radius:4px; background:#101210; color:var(--soft); font-size:10px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; }
+    .split .ok { background:var(--btn); color:#17140e; }
+    .ghost { position:fixed; left:0; top:0; z-index:50; width:52px; height:52px; margin:-26px; pointer-events:none; will-change:transform; }
+    .ghost img { width:100%; height:100%; object-fit:contain; }
+    .toast { position:absolute; left:50%; bottom:-48px; transform:translateX(-50%); display:none; padding:8px 14px; border:1px solid var(--danger); border-radius:4px; background:#1a1311; font:italic 13px var(--serif); white-space:nowrap; }
+    .toast.show { display:block; }
+    @media (max-width:1180px) { :root { --cell:56px; } .search-wide { display:none; } }
+    @media (max-width:900px) { :root { --cell:48px; } .shell { padding:16px 12px 12px; } .body { flex-wrap:wrap; overflow:auto; scrollbar-width:none; } .foot { display:none; } .weight .bar { width:50px; } }
+  </style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+    <linearGradient id="gStroke" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#5b4428"/><stop offset=".3" stop-color="#b8955f"/><stop offset=".5" stop-color="#fbeec9"/><stop offset=".7" stop-color="#b8955f"/><stop offset="1" stop-color="#5b4428"/></linearGradient>
+  </defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <linearGradient id="gv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7e9c4"/><stop offset=".5" stop-color="#cfb27a"/><stop offset="1" stop-color="#8c6b3e"/></linearGradient>
+    <symbol id="notch" viewBox="0 0 40 12"><path fill="url(#gv)" d="M2 10.4 C9 10.2 12 9.6 13.5 8.6 C14.6 7.8 14.2 6 12.2 3.6 C15.5 4.4 17.6 6.4 18.4 8.2 C18.8 9.2 19 10 19.1 10.9 H2 Z"/><path fill="url(#gv)" d="M38 10.4 C31 10.2 28 9.6 26.5 8.6 C25.4 7.8 25.8 6 27.8 3.6 C24.5 4.4 22.4 6.4 21.6 8.2 C21.2 9.2 21 10 20.9 10.9 H38 Z"/></symbol>
+    <symbol id="scroll" viewBox="0 0 60 14"><path fill="none" stroke="url(#gv)" stroke-width="1.1" stroke-linecap="round" d="M0 12 H32 C35.5 12 36.5 9.2 40 9.2 H44"/><path fill="none" stroke="url(#gv)" stroke-width=".8" stroke-linecap="round" d="M30 13.2 H37"/><path fill="none" stroke="url(#gv)" stroke-width="1.7" stroke-linecap="round" d="M43.5 9.2 C49 9.6 54.5 8.2 54.5 4.8 C54.5 2 51.8 0.8 49.7 1.7 C47.6 2.6 47.8 5.4 49.8 5.9 C51.4 6.3 52.4 4.9 51.8 3.8"/><path fill="none" stroke="url(#gv)" stroke-width="1.1" stroke-linecap="round" d="M54.2 6.5 C55.5 8.6 57.5 9.4 59.4 8.7"/></symbol>
+    <symbol id="brace" viewBox="0 0 16 60"><path fill="none" stroke="url(#gv)" stroke-width="1.3" stroke-linecap="round" d="M12 0 V60 M12 11 C7 11 4.2 13.2 4.2 16.6 C4.2 19.6 6.6 21.2 8.6 20.2 C10.4 19.3 10 16.6 8.2 16.6 C7 16.6 6.6 17.8 7.2 18.5 M12 22 C9 22 6.8 23.6 5.4 26.2 C4.6 27.8 3.4 28.8 2 29 M12 49 C7 49 4.2 46.8 4.2 43.4 C4.2 40.4 6.6 38.8 8.6 39.8 C10.4 40.7 10 43.4 8.2 43.4 C7 43.4 6.6 42.2 7.2 41.5 M12 38 C9 38 6.8 36.4 5.4 33.8 C4.6 32.2 3.4 31.2 2 31"/><path fill="url(#gv)" d="M0.6 30 L2.6 28.4 L4.2 30 L2.6 31.6 Z"/></symbol>
+  </defs></svg>
+  <section class="shell" id="shell">
+    <svg class="brace l"><use href="#brace"/></svg><svg class="brace r"><use href="#brace"/></svg>
+    <div class="crest top"><svg viewBox="0 0 40 12"><use href="#notch"/></svg></div>
+    <div class="crest bot"><svg viewBox="0 0 40 12"><use href="#notch"/></svg></div>
+    <div class="head">
+      <h1>Inventory</h1><span class="who" id="who"></span><span class="spacer"></span>
+      <input id="search" type="text" placeholder="Search..." maxlength="40" autocomplete="off" />
+      <div class="coins" id="coins" hidden><img id="coinsIcon" alt="" src="./icons/coin.svg" /><span id="coinsN">0</span></div>
+      <div class="weight">Weight <span class="bar" id="wbar"><i></i></span><b id="wtext">0</b></div>
+      <button class="x" id="close" title="Close (F2 / Esc)">&#10005;</button>
+    </div>
+    <div class="body">
+      <div class="panel"><div class="title">Worn</div><div class="equip" id="equip"></div><button type="button" class="hoodBtn" id="hoodBtn">Hood: down</button></div>
+      <div class="panel"><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Bag</span><svg class="sc r"><use href="#scroll"/></svg></div><div class="grid" id="grid"></div></div>
+      <div class="panel" id="stashw" hidden><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Stash</span> <b id="stashName"></b><svg class="sc r"><use href="#scroll"/></svg></div><div class="grid" id="sgrid"></div></div>
+      <div class="panel" id="sidew"><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Nearby</span><svg class="sc r"><use href="#scroll"/></svg></div><div id="nearbyBox"></div><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Ground</span><svg class="sc r"><use href="#scroll"/></svg></div><div id="groundBox"><div class="grid" id="ground"></div><div class="dropzone" id="dropzone"><span>Drag here to drop</span></div></div></div>
+    </div>
+    <div class="foot"><span><kbd>Ctrl</kbd>+click: quick action &middot; <kbd>Shift</kbd>+drag: half &middot; Drag onto a player to give</span><span><kbd>Esc</kbd> close</span></div>
+    <div class="toast" id="toast"></div>
+  </section>
+  <div class="tip" id="tip"></div>
+  <div class="menu" id="menu"></div>
+  <div class="split" id="split"><h4 id="splitTitle">Amount</h4><div class="row"><input type="range" id="splitR" min="1" value="1"/><input type="number" id="splitN" min="1" value="1"/></div>
+    <div class="btns"><button id="splitNo">Cancel</button><button class="ok" id="splitOk">OK</button></div></div>
+  <script src="./icons.js"></script>
+  <script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const send = (n, p) => { try { callEvent(n, JSON.stringify(p || {})); } catch (_) {} };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const k = (s) => String(s || "").toLowerCase();
+
+const SLOT_INFO = { head: "Hat", face: "Face", neck: "Neck", back: "Cloak", hand: "Hands", outfit: "Outfit" };
+const EQUIP_ORDER = ["head", "face", "neck", "back", "hand", "outfit"];
+const RARITY = { basic: "Common", common: "Uncommon", rare: "Rare", epic: "Epic", legendary: "Legendary" };
+const rarityOf = (it) => { const m = /_(Basic|Common|Rare|Epic|Legendary)$/i.exec(it.itemId || ""); return m ? k(m[1]) : null; };
+function labelOf(it) {
+  const m = /^(Back|Face|Hand|Head|Neck|Outfit)_(\d{3})_/i.exec(it.itemId || "");
+  if (m && /^(Back|Face|Hand|Head|Neck|Outfit) \d{3}/i.test(it.label || "")) return `${SLOT_INFO[k(m[1])]} no. ${Number(m[2])}`;
+  return it.label || it.name || "Item";
+}
+
+let model = { slots: 40, hotbar: 0, items: [], equipment: {}, gearSlots: [], nearby: [], ground: null, stash: null };
+const index = (list) => new Map((list || []).map((i) => [i.slot, i]));
+const bag = () => index(model.items);
+const stash = () => index(model.stash && model.stash.items);
+const ground = () => index(model.ground && model.ground.items);
+const equipName = (type) => (model.gearSlots || []).find((s) => k(s) === k(type)) || type;
+const equipItem = (name) => Object.entries(model.equipment || {}).find(([s]) => k(s) === k(name))?.[1] || null;
+
+// ---- painting: only the slots that changed are rebuilt ----
+const itemHtml = (it, withLabel) => `<div class="item"><img src="${esc(iconOf(it))}" alt="" draggable="false" onerror="this.onerror=null;this.src='${FALLBACK}'"/>${it.amount > 1 ? `<span class="q">${it.amount > 999 ? "999+" : it.amount}</span>` : ""}${withLabel ? `<span class="lb">${esc(labelOf(it))}</span>` : ""}</div>`;
+const signature = (it) => (it ? [it.key, it.amount, it.label, it.icon, it.itemId, model.gender, model.house].join("|") : "");
+function paintSlot(el, it, empty, extra, withLabel) {
+  const sig = `${signature(it)}#${extra}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.classList.toggle("has", !!it);
+  const r = it && rarityOf(it);
+  el.style.setProperty("--r", r ? `var(--r-${r})` : "transparent");
+  if (it) { el.tabIndex = 0; el.setAttribute("aria-label", `${labelOf(it)}, ${it.amount}`); } else { el.removeAttribute("tabindex"); el.removeAttribute("aria-label"); }
+  el.innerHTML = (it ? itemHtml(it, withLabel) : empty) + extra;
+}
+function paintGrid(box, count, attr, items, extraFor) {
+  while (box.children.length > count) box.lastElementChild.remove();
+  while (box.children.length < count) {
+    const el = document.createElement("div");
+    el.className = "slot";
+    el.dataset[attr] = String(box.children.length + 1);
+    box.appendChild(el);
+  }
+  for (let s = 1; s <= count; s++) paintSlot(box.children[s - 1], items.get(s) || null, "", extraFor ? extraFor(s) : "", true);
+}
+function filter() {
+  const q = k($("#search").value).trim();
+  const maps = [["#grid", bag()], ["#sgrid", stash()]];
+  for (const [id, map] of maps) [...$(id).children].forEach((el, i) => {
+    const it = map.get(i + 1);
+    el.classList.toggle("dim", !!q && !!it && !k(`${labelOf(it)} ${it.category} ${it.name}`).includes(q));
+  });
+}
+function setHtml(el, html) { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } }
+function render() {
+  $("#who").textContent = model.title || "";
+  const w = Number(model.weight || 0), mw = Number(model.maxWeight || 0);
+  $("#wtext").textContent = mw ? `${w.toFixed(1)}/${mw.toFixed(0)}` : w.toFixed(1);
+  $("#wbar").firstElementChild.style.width = `${mw ? Math.min(100, (w / mw) * 100) : 0}%`;
+  $("#wbar").classList.toggle("full", mw > 0 && w >= mw * 0.95);
+  $("#coins").hidden = !model.coins;
+  if (model.coins) { $("#coinsN").textContent = Number(model.coins.amount || 0).toLocaleString("en-GB"); $("#coinsIcon").src = iconOf(model.coins.icon || "./icons/coin.svg"); }
+
+  const equip = $("#equip");
+  while (equip.children.length < EQUIP_ORDER.length) {
+    const el = document.createElement("div");
+    el.className = "slot";
+    el.dataset.equip = equipName(EQUIP_ORDER[equip.children.length]);
+    equip.appendChild(el);
+  }
+  EQUIP_ORDER.forEach((t, i) => {
+    const it = equipItem(t);
+    const empty = `<div class="ph"><img src="./icons/gear/UI_T_GA_${t[0].toUpperCase() + t.slice(1)}_Hidden.webp" alt="" draggable="false" onerror="this.style.display='none'"/><span>${SLOT_INFO[t]}</span></div>`;
+    equip.children[i].dataset.equip = equipName(t);
+    paintSlot(equip.children[i], it, empty, it ? `<span class="tag">${SLOT_INFO[t]}</span>` : "", false);
+  });
+
+  const hot = Number(model.hotbar) || 0;
+  paintGrid($("#grid"), model.slots || 40, "slot", bag(), (s) => (s <= hot ? `<span class="n">${s}</span>` : ""));
+  const st = model.stash;
+  $("#stashw").hidden = !st;
+  $("#sidew").hidden = !!st;
+  if (st) {
+    $("#stashName").textContent = `${st.label || st.name || ""} ${(st.items || []).length}/${st.slots}`;
+    paintGrid($("#sgrid"), st.slots || 150, "sslot", stash());
+  } else {
+    const near = model.nearby || [];
+    setHtml($("#nearbyBox"), near.length
+      ? near.map((p) => `<div class="chip ${p.id === model.focus ? "focus" : ""}" data-give="${Number(p.id)}"><span class="av">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span><b>${esc(p.name)}</b><i>${(p.distance / 100).toFixed(1)} m</i></div>`).join("")
+      : `<div class="empty">Nobody close enough</div>`);
+    const g = (model.ground && model.ground.items) || [];
+    paintGrid($("#ground"), g.length, "gslot", ground());
+    $("#ground").hidden = !g.length;
+    $("#dropzone").firstElementChild.textContent = g.length ? "Drag here to drop" : "Nothing here. Drag to drop";
+  }
+  filter();
+}
+
+// ---- amount dialog ----
+let asking = null;
+function openAmount(title, max, value, cb) {
+  asking = { cb, max };
+  $("#splitTitle").textContent = title; $("#splitOk").textContent = title;
+  const r = $("#splitR"), n = $("#splitN");
+  r.max = n.max = String(max); r.value = n.value = String(Math.max(1, Math.min(max, value)));
+  const box = $("#split");
+  box.style.display = "block";
+  box.style.left = `${Math.max(8, (innerWidth - box.offsetWidth) / 2)}px`; box.style.top = `${Math.max(8, (innerHeight - box.offsetHeight) / 2)}px`;
+  n.focus(); n.select();
+}
+function closeAmount() { asking = null; $("#split").style.display = "none"; }
+$("#splitR").oninput = (e) => { $("#splitN").value = e.target.value; };
+$("#splitN").oninput = (e) => { $("#splitR").value = e.target.value; };
+$("#splitNo").onclick = closeAmount;
+$("#splitOk").onclick = () => {
+  if (!asking) return;
+  const amount = Math.max(1, Math.min(asking.max, Math.trunc(Number($("#splitN").value)) || 1));
+  const cb = asking.cb; closeAmount(); cb(amount);
+};
+// One unit goes right away, Shift means half, otherwise the page asks.
+function withAmount(it, verb, half, cb) {
+  if (it.amount <= 1) return cb(1);
+  if (half) return cb(Math.floor(it.amount / 2));
+  openAmount(verb, it.amount, it.amount, cb);
+}
+
+// ---- actions ----
+const giveTo = (it, to, half) => withAmount(it, "Give", half, (amount) => send("give", { key: it.key, from: it.slot, to, amount }));
+const dropIt = (it, half) => withAmount(it, "Drop", half, (amount) => send("drop", { key: it.key, from: it.slot, amount }));
+const takeIt = (it, half) => withAmount(it, "Take", half, (amount) => send("pickup", { drop: model.ground.id, index: it.slot, amount }));
+function act(kind, from, it, extra) {
+  hideMenu(); hideTip();
+  if (!it) return;
+  if (kind === "use") send("use", { key: it.key, slot: it.slot });
+  if (kind === "equip") send("equip", { key: it.key, from: it.slot, slot: equipName(it.gearType) });
+  if (kind === "unequip") send("unequip", { slot: from.equip });
+  if (kind === "split") openAmount("Split", it.amount - 1, Math.max(1, Math.floor(it.amount / 2)), (amount) => send("split", { key: it.key, from: it.slot, amount }));
+  if (kind === "deposit") send("deposit", { key: it.key, from: it.slot });
+  if (kind === "withdraw") send("withdraw", { from: it.slot });
+  if (kind === "give") giveTo(it, extra);
+  if (kind === "drop") dropIt(it);
+  if (kind === "take") takeIt(it);
+}
+function primary(from, it) {
+  if (!it) return;
+  if (from.gslot) return send("pickup", { drop: model.ground.id, index: it.slot });
+  if (from.sslot) return act("withdraw", from, it);
+  if (from.equip) return act("unequip", from, it);
+  if (model.stash) return act("deposit", from, it);
+  if (it.gearType) return act("equip", from, it);
+  if (it.usable) return act("use", from, it);
+}
+
+// ---- tooltip: built once per item, then only moved ----
+let tipSig = "", tipW = 0, tipH = 0, tipX = 0, tipY = 0, tipRaf = 0;
+function placeTip() {
+  tipRaf = 0;
+  $("#tip").style.transform = `translate(${Math.max(0, Math.min(innerWidth - tipW - 8, tipX + 16))}px, ${Math.max(0, Math.min(innerHeight - tipH - 8, tipY + 16))}px)`;
+}
+function showTip(it, from, x, y) {
+  if (!it) return hideTip();
+  tipX = x; tipY = y;
+  const sig = `${signature(it)}|${from.equip || from.sslot || from.gslot || from.slot}`;
+  const tip = $("#tip");
+  if (sig !== tipSig) {
+    const r = rarityOf(it), d = /held by hogwarts legacy's native inventory/i.test(it.description || "") ? "" : it.description;
+    const hint = from.gslot ? "Pick up" : from.sslot ? "Take out" : from.equip ? "Take off" : model.stash ? "Store" : it.gearType ? "Wear" : it.usable ? "Use" : "";
+    tip.innerHTML = `<h4>${esc(labelOf(it))}</h4>${r ? `<div class="rr" style="color:var(--r-${r})">${RARITY[r]}</div>` : ""}${d ? `<p>${esc(d)}</p>` : ""}<div class="meta">${esc(it.category || "")}${it.amount > 1 ? ` &middot; x${Number(it.amount)}` : ""}${it.weight ? ` &middot; ${Number(it.weight).toFixed(2)} kg` : ""}</div>${hint ? `<div class="hint">Double click: ${hint}</div>` : ""}`;
+    tip.style.display = "block";
+    tipW = tip.offsetWidth; tipH = tip.offsetHeight;
+    tipSig = sig;
+  }
+  if (!tipRaf) tipRaf = requestAnimationFrame(placeTip);
+}
+function hideTip() { if (tipSig) { tipSig = ""; $("#tip").style.display = "none"; } }
+
+// ---- context menu ----
+function showMenu(from, it, x, y) {
+  if (!it) return;
+  const opts = [];
+  if (from.equip) opts.push(["unequip", "Take off"]);
+  else if (from.sslot) opts.push(["withdraw", "Take out"]);
+  else if (from.gslot) opts.push(["take", "Pick up"]);
+  else {
+    if (model.stash) opts.push(["deposit", "Store"]);
+    if (it.usable) opts.push(["use", "Use"]);
+    if (it.gearType) opts.push(["equip", "Wear"]);
+    if (!model.stash) for (const p of (model.nearby || []).slice(0, 4)) opts.push([`give:${Number(p.id)}`, `Give to ${p.name}`]);
+    if (!model.stash) opts.push(["drop", "Drop"]);
+    if (it.amount > 1) opts.push(["split", "Split"]);
+  }
+  const menu = $("#menu");
+  menu.innerHTML = opts.map(([a, l]) => `<button data-a="${esc(a)}">${esc(l)}</button>`).join("");
+  menu.querySelectorAll("button").forEach((b) => (b.onclick = () => {
+    const [a, extra] = b.dataset.a.split(":");
+    act(a, from, it, extra != null ? Number(extra) : undefined);
+  }));
+  menu.style.display = "block";
+  menu.style.left = `${Math.min(innerWidth - menu.offsetWidth - 8, x)}px`; menu.style.top = `${Math.min(innerHeight - menu.offsetHeight - 8, y)}px`;
+  menu.querySelector("button")?.focus();
+}
+function hideMenu() { $("#menu").style.display = "none"; }
+
+// ---- dragging (mouse events: more reliable than HTML drag and drop in the game's browser) ----
+let drag = null;
+const slotAt = (x, y) => document.elementFromPoint(x, y)?.closest?.(".slot,.chip,#groundBox") || null;
+const fromOf = (el) => (el.dataset.equip ? { equip: el.dataset.equip } : el.dataset.sslot ? { sslot: Number(el.dataset.sslot) } : el.dataset.gslot ? { gslot: Number(el.dataset.gslot) } : { slot: Number(el.dataset.slot) });
+const itemAt = (el) => (el.dataset.equip ? equipItem(el.dataset.equip) : el.dataset.sslot ? stash().get(Number(el.dataset.sslot)) : el.dataset.gslot ? ground().get(Number(el.dataset.gslot)) : bag().get(Number(el.dataset.slot))) || null;
+const isGround = (el) => !!(el.dataset.gslot || el.id === "groundBox");
+function validTarget(d, el) {
+  const fromBag = d.from.slot != null;
+  if (el.dataset.give || isGround(el)) return fromBag && !model.stash;
+  if (el.dataset.equip) return fromBag && !!d.it.gearType && k(el.dataset.equip) === k(d.it.gearType);
+  if (el.dataset.sslot) return fromBag;
+  return true;
+}
+const targetEl = (el) => (el.id === "groundBox" ? $("#dropzone") : el);
+function clearMark() { if (drag && drag.mark) drag.mark.classList.remove("target", "invalid"); }
+function endDrag() {
+  if (!drag) return null;
+  const d = drag;
+  clearMark();
+  drag = null;
+  document.body.classList.remove("dragging");
+  d.el.classList.remove("lifted");
+  if (d.ghost) d.ghost.remove();
+  return d;
+}
+document.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  if (!e.target.closest(".menu")) hideMenu();
+  const el = e.target.closest(".slot.has");
+  if (!el) return;
+  if (!e.target.closest(".split")) closeAmount();
+  if (e.ctrlKey) { e.preventDefault(); return primary(fromOf(el), itemAt(el)); }
+  drag = { from: fromOf(el), it: itemAt(el), x0: e.clientX, y0: e.clientY, started: false, el, half: e.shiftKey };
+});
+document.addEventListener("mousemove", (e) => {
+  if (!drag) {
+    const el = e.target.closest(".slot.has");
+    if (el) showTip(itemAt(el), fromOf(el), e.clientX, e.clientY); else hideTip();
+    return;
+  }
+  if (!drag.started) {
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+    drag.started = true; hideTip();
+    document.body.classList.add("dragging");
+    drag.el.classList.add("lifted");
+    const g = document.createElement("div"); g.className = "ghost"; g.innerHTML = `<img src="${esc(iconOf(drag.it))}" alt=""/>`;
+    document.body.appendChild(g); drag.ghost = g;
+  }
+  drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+  const over = slotAt(e.clientX, e.clientY);
+  const mark = over && over !== drag.el ? targetEl(over) : null;
+  if (mark !== drag.mark) {
+    clearMark();
+    drag.mark = mark;
+    if (mark) mark.classList.add(validTarget(drag, over) ? "target" : "invalid");
+  }
+});
+document.addEventListener("mouseup", (e) => {
+  const d = endDrag();
+  if (!d || !d.started) return;
+  const over = slotAt(e.clientX, e.clientY);
+  if (!over || over === d.el) return;
+  if (!validTarget(d, over)) return toast(over.dataset.equip ? "This does not go in that slot." : "Not possible.");
+  const half = d.half && d.it.amount > 1, part = half ? { amount: Math.floor(d.it.amount / 2) } : {};
+  if (over.dataset.give) return giveTo(d.it, Number(over.dataset.give), half);
+  if (isGround(over)) return dropIt(d.it, half);
+  if (over.dataset.sslot) return d.from.slot != null ? send("deposit", { key: d.it.key, from: d.from.slot, to: Number(over.dataset.sslot), ...part }) : null;
+  if (d.from.gslot) return takeIt(d.it, half);
+  if (d.from.sslot) return send("withdraw", { from: d.from.sslot, to: Number(over.dataset.slot), ...part });
+  if (over.dataset.equip) return send("equip", { key: d.it.key, from: d.it.slot, slot: over.dataset.equip });
+  const to = Number(over.dataset.slot);
+  if (d.from.equip) return send("unequip", { slot: d.from.equip, to });
+  const there = bag().get(to);
+  if (half && there && there.key !== d.it.key) return toast("Pick an empty slot to split.");
+  // Shown at once; if the server refuses it sends the true state back.
+  if (!half && !(there && there.key === d.it.key)) {
+    const moved = bag().get(d.it.slot);
+    if (there) there.slot = d.from.slot;
+    if (moved) moved.slot = to;
+    render();
+  }
+  send("move", { key: d.it.key, from: d.from.slot, to, ...part });
+});
+document.addEventListener("dblclick", (e) => { const el = e.target.closest(".slot.has"); if (el && !e.ctrlKey) primary(fromOf(el), itemAt(el)); });
+document.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  const el = e.target.closest(".slot.has");
+  if (!el) return hideMenu();
+  hideTip();
+  showMenu(fromOf(el), itemAt(el), e.clientX, e.clientY);
+});
+
+let toastTimer = 0;
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2800); }
+function close() { endDrag(); hideMenu(); hideTip(); closeAmount(); $("#search").value = ""; $("#search").blur(); send("close", {}); }
+$("#close").onclick = close;
+$("#search").oninput = filter;
+window.addEventListener("keydown", (e) => {
+  const escape = e.key === "Escape" || e.keyCode === 27;
+  if (asking) {
+    if (e.key === "Enter") { e.preventDefault(); $("#splitOk").click(); }
+    if (escape) { e.preventDefault(); closeAmount(); }
+    return;
+  }
+  if (escape || e.key === "F2" || e.keyCode === 113) { e.preventDefault(); return close(); }
+  const el = e.target.closest?.(".slot.has");
+  if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); primary(fromOf(el), itemAt(el)); }
+});
+
+window.addEventListener("model", (e) => {
+  endDrag();
+  model = Object.assign({ nearby: [], ground: null, stash: null, hotbar: 0 }, e.detail || model);
+  render();
+});
+window.addEventListener("actionError", (e) => toast((e.detail && e.detail.message) || "Action failed."));
+let hoodUp = false;
+const paintHood = () => { const b = $("#hoodBtn"); b.textContent = hoodUp ? "Hood: up" : "Hood: down"; b.classList.toggle("up", hoodUp); };
+$("#hoodBtn").onclick = () => send("hood", { up: !hoodUp });
+window.addEventListener("hoodState", (e) => {
+  const d = e.detail || {};
+  hoodUp = !!d.up; paintHood();
+  if (d.ok === false) toast("You are not wearing anything with a hood.");
+});
+render();
+send("ready");
+
+// Opened in an ordinary browser as index.html#demo: sample data, to look at the page without the game.
+if (location.hash === "#demo") {
+  window.__sent = []; window.callEvent = (n, p) => window.__sent.push([n, p]);
+  const it = (o) => ({ variation: "", weight: 0, usable: false, gearType: null, kind: "item", description: "", icon: "", category: "", ...o });
+  const items = [
+    it({ key: "c:apple:{}", slot: 1, name: "apple", label: "Apple", amount: 7, usable: true, category: "Food", weight: 1.05 }),
+    it({ key: "n:Edurus:", slot: 2, name: "Edurus", itemId: "Edurus", label: "Edurus", amount: 3, usable: true, category: "Potion" }),
+    it({ key: "n:Head_034_Basic:a", slot: 3, name: "Head_034_Basic", itemId: "Head_034_Basic", label: "Head 034 Basic", amount: 1, gearType: "Head", kind: "gear" }),
+    it({ key: "c:x:{}", slot: 9, name: "evil", label: '<img src=x onerror="window.__xss=1">', description: "<scr" + "ipt>window.__xss=2</scr" + "ipt>", amount: 2 }),
+  ];
+  const detail = {
+    title: 'Brian "Frost" <b>', slots: 40, hotbar: 0, weight: 3.4, maxWeight: 60, coins: { amount: 1250, icon: "" }, focus: 7, gender: "male", house: "Slytherin",
+    gearSlots: ["Head", "Face", "Neck", "Back", "Hand", "Outfit"], equipment: { Neck: it({ key: "n:Neck_043_Basic:b", slot: 0, name: "Neck_043_Basic", itemId: "Neck_043_Basic", label: "Neck 043 Basic", amount: 1, gearType: "Neck", equipped: true }) },
+    items, nearby: [{ id: 7, name: "Hermione Granger", distance: 180 }, { id: 9, name: "<i>Ron</i>", distance: 260 }],
+    ground: { id: 1, items: [it({ key: "g:1:0", slot: 1, name: "bread", label: "Loaf of Bread", amount: 2 })] },
+    stash: location.search.includes("stash") ? { name: "home", label: "Frost House", slots: 150, items: [it({ key: "s:1", slot: 1, name: "bread", label: "Loaf of Bread", amount: 6 })] } : null,
+  };
+  window.dispatchEvent(new CustomEvent("model", { detail }));
+}
+  </script>
+</body>
+</html>
