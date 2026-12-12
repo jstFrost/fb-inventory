@@ -1,5 +1,5 @@
 {
-  "name": "fb-inventory",
+  "name": "fh-inventory",
   "version": "2.0.0",
   "license": "MIT",
   "description": "Standalone slot inventory for ArcaneMP (in the style of ox_inventory): equipment slots, give, ground drops, stashes. No other resource required.",
@@ -19,9 +19,9 @@
       { "name": "hmp-core", "version": "0.13.0", "optional": true },
       { "name": "hmp-interact", "version": "0.13.0", "optional": true },
       { "name": "hmp-admin", "version": "0.13.0", "optional": true },
-      { "name": "fb-lib", "version": "1.0.0", "optional": true },
-      { "name": "fb-target", "version": "2.0.0", "optional": true },
-      { "name": "fb-hud", "version": "2.0.0", "optional": true },
+      { "name": "fh-lib", "version": "1.0.0", "optional": true },
+      { "name": "fh-target", "version": "2.0.0", "optional": true },
+      { "name": "fh-hud", "version": "2.0.0", "optional": true },
       { "name": "hmp-emotes", "version": "0.13.0", "optional": true }
     ],
     "errorBehavior": "stop",

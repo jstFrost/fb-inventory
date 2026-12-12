@@ -1,8 +1,8 @@
 "use strict";
-// fb-inventory (server): a slot inventory in the style of ox_inventory for ArcaneMP.
+// fh-inventory (server): a slot inventory in the style of ox_inventory for ArcaneMP.
 // It needs nothing but ArcaneMP. Other resources are used only when they are there:
 //   hmp-core                   -> one bag per character instead of one per account
-//   hmp-interact, hmp-admin, fb-lib, fb-hud, fb-target, hmp-emotes -> prompts, permissions, extras
+//   hmp-interact, hmp-admin, fh-lib, fh-hud, fh-target, hmp-emotes -> prompts, permissions, extras
 // The client only names a bag slot; the server checks everything else.
 
 const fs = require("node:fs");
@@ -14,9 +14,9 @@ const { lower, messageOf, parsePayload, intIn, clampInt, text } = util;
 const { GEAR_TYPES, gearTypeOf, isCoin } = createNative;
 
 const logger = {
-  info: (m) => console.log(`[fb-inventory] ${m}`),
-  warn: (m) => console.warn(`[fb-inventory] ${m}`),
-  error: (m) => console.error(`[fb-inventory] ${m}`),
+  info: (m) => console.log(`[fh-inventory] ${m}`),
+  warn: (m) => console.warn(`[fh-inventory] ${m}`),
+  error: (m) => console.error(`[fh-inventory] ${m}`),
 };
 const files = util.createFiles({ fs, path, logger });
 const soft = (name) => {
@@ -24,7 +24,7 @@ const soft = (name) => {
 };
 
 // ---- configuration
-const CONFIG_FILE = path.resolve(process.cwd(), process.env.FB_INVENTORY_CONFIG || "data/fb-inventory.json");
+const CONFIG_FILE = path.resolve(process.cwd(), process.env.FH_INVENTORY_CONFIG || "data/fh-inventory.json");
 const DEFAULTS = {
   slots: 40,
   maxWeight: 60,             // built-in store only; 0 = no limit
@@ -48,7 +48,7 @@ const DEFAULTS = {
   staffOnlyStashPoints: true,
   // Custom items. Fields: name, label, description, category, weight, maxStack, usable, consumable
   items: [],
-  // Food and drink. hunger needs fb-hud; emote needs hmp-emotes; anim is a built-in eating animation:
+  // Food and drink. hunger needs fh-hud; emote needs hmp-emotes; anim is a built-in eating animation:
   // eat_small | eat_large | eat_candy | eat_food | drink_beer | drink_tea | drink_water | drink_potion
   food: [
     { name: "apple", label: "Apple", description: "A crisp red apple.", hunger: 10, weight: 0.15, maxStack: 20, category: "Food", emote: "eatfoodlarge", anim: "eat_large" },
@@ -73,7 +73,7 @@ const PICKUP_DISTANCE = clampInt(config.pickupDistance, 50, 5000, 250);
 const MAX_AMOUNT = 100000;
 const MAX_STACKS_PER_DROP = 24;
 const LOCKED = new Set(list(config.lockedKinds).map(lower));
-const DATA_DIR = path.resolve(process.cwd(), "data/fb-inventory");
+const DATA_DIR = path.resolve(process.cwd(), "data/fh-inventory");
 
 // ---- players
 const allPlayers = () => { try { return PlayerManager.getAll() || []; } catch (_) { return []; } };
@@ -103,7 +103,7 @@ function ownerOf(player) {
 const nameOf = (player) => (ownerOf(player) || {}).name || player.nickname || `#${player.id}`;
 
 function toast(player, type, description) {
-  const lib = soft("fb-lib");
+  const lib = soft("fh-lib");
   try {
     if (lib && lib.notify) lib.notify(player, { type, description });
     else player.sendChat && player.sendChat(`[inventory] ${description}`);
@@ -125,7 +125,7 @@ const limiter = util.createLimiter({ limit: 30, windowMs: 3000, now: () => Date.
 const playerKey = (player) => `p:${player.id}`;
 
 const openFor = new Set();
-const focusOf = new Map();    // playerId -> player chosen with fb-target
+const focusOf = new Map();    // playerId -> player chosen with fh-target
 const stashOpen = new Map();  // playerId -> stash point name
 const layouts = new Map();    // playerId -> { key, map: Map(itemKey -> [[slot, amount]]) }
 
@@ -301,7 +301,7 @@ async function push(player, force) {
   const json = JSON.stringify(await buildModel(player));
   if (!force && lastSent.get(player.id) === json) return;
   lastSent.set(player.id, json);
-  try { player.emit("fb-inventory:show", json); } catch (_) {}
+  try { player.emit("fh-inventory:show", json); } catch (_) {}
 }
 function refresh(player, delay = 60, force = false) {
   if (!openFor.has(player.id)) return;
@@ -315,7 +315,7 @@ function refresh(player, delay = 60, force = false) {
 const refreshAll = () => { for (const id of openFor) { const p = playerById(id); if (p) refresh(p); } };
 // The page moves items before the server answers: on a refusal the true state is sent again.
 function fail(player, message) {
-  send(player, "fb-inventory:error", { message });
+  send(player, "fh-inventory:error", { message });
   refresh(player, 20, true);
 }
 const act = (player, keys, work) => lock(keys || [playerKey(player)], work).catch((error) => fail(player, messageOf(error)));
@@ -339,12 +339,12 @@ function open(player, focus) {
 }
 function close(player) {
   closeState(player.id);
-  send(player, "fb-inventory:close", {});
+  send(player, "fh-inventory:close", {});
 }
 
 // Every message from a client: size limit, rate limit, and never an exception into the runtime.
 function onClient(event, handler) {
-  Events.onClient(`fb-inventory:${event}`, (player, raw) => {
+  Events.onClient(`fh-inventory:${event}`, (player, raw) => {
     if (!player || !limiter.allow(player.id)) return;
     const req = parsePayload(raw);
     if (!req) return;
@@ -533,7 +533,7 @@ onClient("give", (player, req) => {
 });
 
 // ---- ground drops
-const DROP_FILE = path.resolve(process.cwd(), "data/fb-drops.json");
+const DROP_FILE = path.resolve(process.cwd(), "data/fh-drops.json");
 const drops = new Map();   // id -> { id, x, y, z, vw, created, by, stacks, obj }
 let nextDropId = 1, dropTimer = null;
 const lifetime = () => clampInt(config.dropLifetimeMinutes, 1, 525600, 720) * 60000;
@@ -546,7 +546,7 @@ function writeDrops() {
 const saveDrops = () => { if (!dropTimer) dropTimer = setTimeout(writeDrops, 800); };
 function spawnObject(drop) {
   try {
-    const obj = WorldObject.create(`fb-drop-${drop.id}`, config.dropModel, { x: drop.x, y: drop.y, z: drop.z, scale: Number(config.dropScale) || 0.35, collision: false, drawDistance: 6000 });
+    const obj = WorldObject.create(`fh-drop-${drop.id}`, config.dropModel, { x: drop.x, y: drop.y, z: drop.z, scale: Number(config.dropScale) || 0.35, collision: false, drawDistance: 6000 });
     if (obj && drop.vw) { try { obj.setVirtualWorld(drop.vw); } catch (_) {} }
     drop.obj = obj || null;
   } catch (error) { drop.obj = null; logger.warn(`Drop #${drop.id} has no visible object: ${messageOf(error)}`); }
@@ -601,8 +601,8 @@ function groundModel(player) {
 }
 function broadcastDrops(only) {
   const payload = { drops: [...drops.values()].filter((d) => d.obj).map((d) => ({ id: d.id, netId: d.obj.id, x: d.x, y: d.y, z: d.z })) };
-  if (only) return send(only, "fb-inventory:drops", payload);
-  try { Events.emitAllClients("fb-inventory:drops", JSON.stringify(payload)); } catch (_) {}
+  if (only) return send(only, "fh-inventory:drops", payload);
+  try { Events.emitAllClients("fh-inventory:drops", JSON.stringify(payload)); } catch (_) {}
 }
 function loadDrops() {
   for (const d of drops.values()) { try { if (d.obj) d.obj.destroy(); } catch (_) {} }
@@ -669,7 +669,7 @@ setInterval(() => {
 
 // ---- stashes
 // Points set by staff.
-const POINTS_FILE = path.resolve(process.cwd(), "data/fb-stashes.json");
+const POINTS_FILE = path.resolve(process.cwd(), "data/fh-stashes.json");
 let stashFile = { points: [] };
 try { stashFile = files.read(POINTS_FILE) || { points: [] }; } catch (error) { logger.warn(`Stash points not loaded: ${messageOf(error)}`); }
 if (!Array.isArray(stashFile.points)) stashFile.points = [];
@@ -732,8 +732,8 @@ onClient("withdraw", (player, req) => act(player, null, async () => {
 let stashPrompts = [];
 function announceStashes(only) {
   const payload = { points: points().map((p) => ({ name: p.name, x: p.x, y: p.y, z: p.z, radius: Number(p.radius) || Number(config.stashRadius) || 200 })), prompts: !soft("hmp-interact") };
-  if (only) send(only, "fb-inventory:stashes", payload);
-  else try { Events.emitAllClients("fb-inventory:stashes", JSON.stringify(payload)); } catch (_) {}
+  if (only) send(only, "fh-inventory:stashes", payload);
+  else try { Events.emitAllClients("fh-inventory:stashes", JSON.stringify(payload)); } catch (_) {}
 }
 function registerStashPoints() {
   for (const off of stashPrompts) { try { off(); } catch (_) {} }
@@ -742,7 +742,7 @@ function registerStashPoints() {
   if (interact && interact.register) for (const p of points()) {
     try {
       stashPrompts.push(interact.register({
-        id: `fb-inventory.stash.${p.name}`, resource: "fb-inventory", label: "Stash", description: p.label || "Your personal stash",
+        id: `fh-inventory.stash.${p.name}`, resource: "fh-inventory", label: "Stash", description: p.label || "Your personal stash",
         position: { x: p.x, y: p.y, z: p.z }, ...(p.areaId ? { areaId: p.areaId } : {}),
         radius: Number(p.radius) || Number(config.stashRadius) || 200, requirements: { character: true },
         handler: ({ player }) => open(player),
@@ -888,7 +888,7 @@ const ANIMS = new Set(["eat_small", "eat_large", "eat_candy", "eat_food", "drink
 // The animation first, then the hunger. Every extra is optional.
 function eat(player, food) {
   const hunger = Math.max(0, Math.min(100, Number(food.hunger) || 0));
-  const hud = soft("fb-hud");
+  const hud = soft("fh-hud");
   const feed = (delay) => setTimeout(() => {
     if (!hud || !hud.addHunger || !hunger) return;
     try { hud.addHunger(player, hunger); toast(player, "success", `${food.label || food.name}: hunger +${hunger}`); } catch (_) {}
@@ -904,14 +904,14 @@ function eat(player, food) {
   }
   if (food.clip) {
     const ms = clampInt(food.clipMs, 500, 30000, 3500);
-    send(player, "fb-inventory:anim", { clip: String(food.clip), clipMs: ms });
+    send(player, "fh-inventory:anim", { clip: String(food.clip), clipMs: ms });
     if (food.prop && food.prop.path) {
       try { player.equipProp(String(food.prop.path), { socket: food.prop.socket || "SKT_RightHandSocket", ...(food.prop.offset ? { offset: food.prop.offset } : {}) }); } catch (error) { logger.warn(`Prop not equipped: ${messageOf(error)}`); }
       setTimeout(() => { try { player.clearProp(); } catch (_) {} }, ms);
     }
     return feed(Number(food.delayMs) || Math.max(500, ms - 500));
   }
-  send(player, "fb-inventory:anim", {
+  send(player, "fh-inventory:anim", {
     anim: ANIMS.has(food.anim) ? food.anim : "eat_small", times: clampInt(food.bites, 1, 8, 2), gapMs: clampInt(food.biteMs, 300, 6000, 1600),
     startMs: food.startMs != null ? Number(food.startMs) : 300, body: bodyOf(player),
   });
@@ -924,7 +924,7 @@ function registerItems() {
       name: f.name, label: f.label, description: f.description || "", category: f.category || "Food", weight: Number(f.weight) || 0.2, maxStack: Number(f.maxStack) || 10,
       usable: true, consumable: true,
       async use(ctx) {
-        const hud = soft("fb-hud");
+        const hud = soft("fh-hud");
         const level = hud && hud.getHunger ? hud.getHunger(ctx.player) : null;
         if (level != null && level >= 99.5) { ctx.cancelled = true; toast(ctx.player, "inform", "You are not hungry."); return; }
         eat(ctx.player, f);
@@ -1061,7 +1061,7 @@ Events.on("playerDisconnect", (player) => {
 });
 Events.on("worldReady", (player) => { broadcastDrops(player); announceStashes(player); });
 onClient("hello", (player) => {
-  send(player, "fb-inventory:config", { hotbar: HOTBAR });
+  send(player, "fh-inventory:config", { hotbar: HOTBAR });
   broadcastDrops(player);
   announceStashes(player);
 });
@@ -1079,7 +1079,7 @@ Events.on("resourceStart", (name) => {
   if ((name === "hmp-interact") && stashFile) registerStashPoints();
 });
 Events.on("resourceStop", (name) => {
-  if (name !== "fb-inventory") return;
+  if (name !== "fh-inventory") return;
   if (dropTimer) writeDrops();
   for (const p of allPlayers()) keep(p);
   store.flushAll();

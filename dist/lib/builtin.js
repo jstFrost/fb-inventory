@@ -1,5 +1,5 @@
 "use strict";
-// Built-in store: no database and no other resource. One JSON file per owner in data/fb-inventory/
+// Built-in store: no database and no other resource. One JSON file per owner in data/fh-inventory/
 // holds their custom items, game items, slot layout and stashes.
 
 const { lower, messageOf } = require("./util.js");
@@ -127,7 +127,7 @@ module.exports = function createBuiltin(ctx) {
     const context = { player, item: def, metadata: item.metadata || {}, cancelled: false, consume };
     try {
       if (typeof def.use === "function") await def.use(context);
-      if (!context.cancelled) emit("fb-inventory:itemUsed", player, def.name, context.metadata);
+      if (!context.cancelled) emit("fh-inventory:itemUsed", player, def.name, context.metadata);
     } catch (error) { context.cancelled = true; logger.warn(`Use of '${def.name}' failed: ${messageOf(error)}`); }
     if (consume && (context.cancelled || context.consume === false)) await add(player, def.name, 1, item.metadata);
     return !context.cancelled;

@@ -1,12 +1,12 @@
-# fb-inventory
+# fh-inventory
 
 A slot inventory for ArcaneMP in the style of ox_inventory: bag, clothing slots, give, drop and pick up,
 personal stashes, food. **It needs nothing but ArcaneMP.**
 
 ## Install
 
-1. Copy the `fb-inventory` folder into your server's `resources/`.
-2. Start the server. `data/fb-inventory.json` is written with the defaults.
+1. Copy the `fh-inventory` folder into your server's `resources/`.
+2. Start the server. `data/fh-inventory.json` is written with the defaults.
 3. Put your own `accountId` in `admins` to use `/giveitem` and `/stashpoint` (the server log prints it when you are refused).
 
 ## Optional resources
@@ -18,8 +18,8 @@ Used only when they are present:
 | `hmp-core` | one bag per character instead of one per account |
 | `hmp-admin` | its permissions are honoured (`admin.inventory`, `admin.environment`) |
 | `hmp-interact` | stash prompts (otherwise a small F2 hint) |
-| `fb-target` | "Give item" on players, "Pick up" on drops |
-| `fb-lib`, `fb-hud`, `hmp-emotes` | notifications, hunger, eating emotes |
+| `fh-target` | "Give item" on players, "Pick up" on drops |
+| `fh-lib`, `fh-hud`, `hmp-emotes` | notifications, hunger, eating emotes |
 
 ## Use
 
@@ -30,7 +30,7 @@ Used only when they are present:
 
 A new character wears the clothes it receives (once; what you take off stays off). Turn it off with `autoDress: false`.
 
-## Config (`data/fb-inventory.json`)
+## Config (`data/fh-inventory.json`)
 
 | Key | Meaning |
 | --- | --- |
@@ -58,7 +58,7 @@ An item has a `name` (2-48 characters: lowercase letters, digits, `_`) and the f
 | `consumable` | `false` | one unit is removed when it is used (and given back if the use is cancelled) |
 | `icon` | generic item | `https://` image URL, or one of the built-in type icons: `./icons/potion.svg`, `plant`, `ingredient`, `tool`, `mount`, `item` |
 
-**In the config** (`data/fb-inventory.json`):
+**In the config** (`data/fh-inventory.json`):
 
 ```json
 "items": [
@@ -69,10 +69,10 @@ An item has a `name` (2-48 characters: lowercase letters, digits, `_`) and the f
 ]
 ```
 
-A usable item from the config does nothing by itself: when it is used, `fb-inventory:itemUsed (player, name, metadata)` fires on the server, and your own script reacts to it:
+A usable item from the config does nothing by itself: when it is used, `fh-inventory:itemUsed (player, name, metadata)` fires on the server, and your own script reacts to it:
 
 ```js
-Events.on("fb-inventory:itemUsed", (player, name) => {
+Events.on("fh-inventory:itemUsed", (player, name) => {
   if (name === "healing_draught") player.setHealth("max");
 });
 ```
@@ -80,7 +80,7 @@ Events.on("fb-inventory:itemUsed", (player, name) => {
 **In code**, an item can carry its own `use` function, and can cancel the use (the unit is given back):
 
 ```js
-const inv = Imports.get("fb-inventory").inventory;
+const inv = Imports.get("fh-inventory").inventory;
 inv.registerItem({ name: "healing_draught", label: "Healing Draught", usable: true, consumable: true,
   use(ctx) {                      // ctx: { player, item, metadata, cancelled, consume }
     if (inCombat(ctx.player)) { ctx.cancelled = true; return; }   // your own rule; the unit comes back
@@ -88,7 +88,7 @@ inv.registerItem({ name: "healing_draught", label: "Healing Draught", usable: tr
   } });
 ```
 
-**Food and drink** go in `food` instead, and feed the `fb-hud` hunger gauge when it is running:
+**Food and drink** go in `food` instead, and feed the `fh-hud` hunger gauge when it is running:
 
 ```json
 "food": [
@@ -97,7 +97,7 @@ inv.registerItem({ name: "healing_draught", label: "Healing Draught", usable: tr
 ]
 ```
 
-`hunger` is how much of the 0-100 gauge it fills. `anim` is a built-in eating animation (`eat_small`, `eat_large`, `eat_candy`, `eat_food`, `drink_beer`, `drink_tea`, `drink_water`, `drink_potion`); `emote` plays an `hmp-emotes` emote instead when that resource is running. With `fb-hud` running, food is refused while the player is not hungry.
+`hunger` is how much of the 0-100 gauge it fills. `anim` is a built-in eating animation (`eat_small`, `eat_large`, `eat_candy`, `eat_food`, `drink_beer`, `drink_tea`, `drink_water`, `drink_potion`); `emote` plays an `hmp-emotes` emote instead when that resource is running. With `fh-hud` running, food is refused while the player is not hungry.
 
 **Giving items**
 
@@ -107,12 +107,12 @@ inv.registerItem({ name: "healing_draught", label: "Healing Draught", usable: tr
 
 **Stashes**: staff stand where they want one and run `/stashpoint add <name> [radius] [label]`; scripts use `inv.registerStash`. Each player has their own contents in every stash.
 
-Item definitions are read when the resource starts: restart the resource (`ensure fb-inventory`) after editing the config.
+Item definitions are read when the resource starts: restart the resource (`ensure fh-inventory`) after editing the config.
 
 ## For other resources
 
 ```js
-const inv = Imports.get("fb-inventory").inventory;
+const inv = Imports.get("fh-inventory").inventory;
 inv.registerItem({ name: "chocolate_frog", label: "Chocolate Frog", weight: 0.1, usable: true, consumable: true,
   use: ({ player }) => player.sendChat("It hops away!") });
 await inv.addItem(player, "chocolate_frog", 3);     // also game item ids: "Edurus", "Head_034_Basic"
@@ -122,7 +122,7 @@ inv.registerHook("drop", ({ player }) => false);    // use, give, drop, pickup, 
 inv.registerStash({ name: "kitchen", label: "Kitchen", x: 0, y: 0, z: 0, radius: 200 });
 ```
 
-Event `fb-inventory:itemUsed (player, name, metadata)` fires after a custom item is used.
+Event `fh-inventory:itemUsed (player, name, metadata)` fires after a custom item is used.
 
 ## Security
 
@@ -132,8 +132,8 @@ If a transfer cannot be undone, the items are left on the ground rather than los
 
 ## Data
 
-Built-in store: `data/fb-inventory/<owner>.json` (an unreadable file is renamed `.corrupt-…`, never overwritten).
-Ground drops: `data/fb-drops.json`. Stash points: `data/fb-stashes.json`. Back up `data/`.
+Built-in store: `data/fh-inventory/<owner>.json` (an unreadable file is renamed `.corrupt-…`, never overwritten).
+Ground drops: `data/fh-drops.json`. Stash points: `data/fh-stashes.json`. Back up `data/`.
 
 ## Limits
 
