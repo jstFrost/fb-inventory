@@ -28,7 +28,7 @@ const soft = (name) => {
 // ---- configuration
 const CONFIG_FILE = path.resolve(process.cwd(), process.env.FH_INVENTORY_CONFIG || "data/fh-inventory.json");
 const DEFAULTS = {
-  backend: "auto",           // "auto": use hrp-inventario if it runs, else the built-in store. Or "builtin" / "hrp".
+  backend: "auto",           // "auto" and "builtin": the built-in store. "hrp": the hrp-inventario service, only if you run it.
   slots: 40,
   maxWeight: 60,             // built-in store only; 0 = no limit
   commands: ["inventory", "inv", "bag"],
@@ -117,7 +117,7 @@ function toast(player, type, description) {
 const send = (player, event, payload) => { try { player.emit(event, JSON.stringify(payload)); } catch (_) {} };
 
 // ---- store
-const wantsHrp = config.backend === "hrp" || (config.backend !== "builtin" && Boolean(soft("hrp-inventario")));
+const wantsHrp = config.backend === "hrp";   // only when asked for: a resource named hrp-inventario may be just a compatibility layer
 const native = createNative({
   catalog: () => (typeof InventoryCatalog !== "undefined" ? InventoryCatalog : null),
   setTimeout, clearTimeout,

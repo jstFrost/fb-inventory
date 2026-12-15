@@ -19,7 +19,7 @@ Used only when they are present:
 | Resource | What changes |
 | --- | --- |
 | `hmp-core` | one bag per character instead of one per account |
-| `hrp-inventario` (with `hmp-core`) | custom items, stashes and saving stay there, so shops and banks keep seeing the same bag |
+| `hrp-inventario` (only with `"backend": "hrp"`) | custom items, stashes and saving stay there. Not used by default: a resource with that name may only be a compatibility layer on top of this one |
 | `hmp-admin` | its permissions are honoured (`admin.inventory`, `admin.environment`) |
 | `hmp-interact` | stash prompts (otherwise a small F2 hint) |
 | `fh-target` | "Give item" on players, "Pick up" on drops |
@@ -34,11 +34,17 @@ Used only when they are present:
 
 A new character wears the clothes it receives (once; what you take off stays off). Turn it off with `autoDress: false`.
 
+For example, a basic school set for every new character (the school uniform and robe; the game decides their house colours):
+
+```json
+"startingGear": ["Outfit_003_Basic", "Back_001_Basic"]
+```
+
 ## Config (`data/fh-inventory.json`)
 
 | Key | Meaning |
 | --- | --- |
-| `backend` | `auto` (default), `builtin`, `hrp` |
+| `backend` | `auto` or `builtin` (default: the built-in store), `hrp` (the `hrp-inventario` service, if you run it) |
 | `slots`, `maxWeight`, `stashSlots` | sizes (`maxWeight` applies to the built-in store; 0 = no limit) |
 | `items` | your items: `{ name, label, description, category, weight, maxStack, usable, consumable }` |
 | `food` | food and drink, with `hunger`, `thirst`, `anim` and `prop` |
