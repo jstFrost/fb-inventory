@@ -1,6 +1,7 @@
 "use strict";
 // fh-inventory (server): a slot inventory in the style of ox_inventory for ArcaneMP.
 // It needs nothing but ArcaneMP. Other resources are used only when they are there:
+//   hrp-inventario + hmp-core  -> custom items, stashes and saving stay with them
 //   hmp-core                   -> one bag per character instead of one per account
 //   hmp-interact, hmp-admin, fh-lib, fh-hud, fh-target, hmp-emotes -> prompts, permissions, extras
 // The client only names a bag slot; the server checks everything else.
@@ -10,6 +11,7 @@ const path = require("node:path");
 const util = require("./lib/util.js");
 const createNative = require("./lib/native.js");
 const createBuiltin = require("./lib/builtin.js");
+const createHrp = require("./lib/hrp.js");
 const { lower, messageOf, parsePayload, intIn, clampInt, text } = util;
 const { GEAR_TYPES, gearTypeOf, isCoin } = createNative;
 
@@ -26,6 +28,7 @@ const soft = (name) => {
 // ---- configuration
 const CONFIG_FILE = path.resolve(process.cwd(), process.env.FH_INVENTORY_CONFIG || "data/fh-inventory.json");
 const DEFAULTS = {
+  backend: "auto",           // "auto": use hrp-inventario if it runs, else the built-in store. Or "builtin" / "hrp".
   slots: 40,
   maxWeight: 60,             // built-in store only; 0 = no limit
   commands: ["inventory", "inv", "bag"],
@@ -48,13 +51,15 @@ const DEFAULTS = {
   staffOnlyStashPoints: true,
   // Custom items. Fields: name, label, description, category, weight, maxStack, usable, consumable
   items: [],
-  // Food and drink. hunger needs fh-hud; emote needs hmp-emotes; anim is a built-in eating animation:
-  // eat_small | eat_large | eat_candy | eat_food | drink_beer | drink_tea | drink_water | drink_potion
+  // food and drink. anim: eat | drink | drink_beer (the game's own clip, male and female versions).
+  // prop: the mesh held in the hand meanwhile. Optional: socket, offset {x,y,z,pitch,yaw,roll,scale}, clipMs, delayMs.
   food: [
-    { name: "apple", label: "Apple", description: "A crisp red apple.", hunger: 10, weight: 0.15, maxStack: 20, category: "Food", emote: "eatfoodlarge", anim: "eat_large" },
-    { name: "butterbeer", label: "Butterbeer", description: "Warm, sweet and foamy.", hunger: 15, weight: 0.4, maxStack: 10, category: "Drinks", emote: "drinkbeer", anim: "drink_beer" },
-    { name: "bread", label: "Loaf of Bread", description: "A fresh, crusty loaf.", hunger: 25, weight: 0.5, maxStack: 10, category: "Food", emote: "eatfoodlarge", anim: "eat_large" },
-    { name: "pumpkin_pasty", label: "Pumpkin Pasty", description: "Flaky pastry filled with spiced pumpkin.", hunger: 20, weight: 0.3, maxStack: 10, category: "Food", emote: "eatfoodlarge", anim: "eat_large" },
+    { name: "apple", label: "Apple", description: "A crisp red apple.", hunger: 10, weight: 0.15, maxStack: 20, category: "Food", anim: "eat", prop: "/Game/Environment/BanditCamps/Bandit_Camp_Shared_Props/Food/SM_BCProps_Apple_A.SM_BCProps_Apple_A" },
+    { name: "bread", label: "Loaf of Bread", description: "A fresh, crusty loaf.", hunger: 25, weight: 0.5, maxStack: 10, category: "Food", anim: "eat", prop: "/Game/Cinematics/Props/Meshes/SM_CCL_Food_Bread_B.SM_CCL_Food_Bread_B" },
+    { name: "pumpkin_pasty", label: "Pumpkin Pasty", description: "Flaky pastry filled with spiced pumpkin.", hunger: 20, weight: 0.3, maxStack: 10, category: "Food", anim: "eat", prop: "/Game/Environment/Hogsmeade/Common/Meshes/Food/SM_HM_Pastry_A.SM_HM_Pastry_A" },
+    { name: "butterbeer", label: "Butterbeer", description: "Warm, sweet and foamy.", hunger: 15, thirst: 20, weight: 0.4, maxStack: 10, category: "Drinks", anim: "drink_beer", prop: "/Game/Gameplay/InventoryObjects/Food/Meshes/SM_HM_ButterBeer.SM_HM_ButterBeer" },
+    { name: "water_bottle", label: "Bottle of Water", description: "Cool water from the castle well.", thirst: 35, weight: 0.5, maxStack: 10, category: "Drinks", anim: "drink", prop: "/Game/Gameplay/InventoryObjects/Potions/Meshes/SM_DrinkBottleA.SM_DrinkBottleA" },
+    { name: "pumpkin_juice", label: "Pumpkin Juice", description: "A chilled goblet of pumpkin juice.", hunger: 5, thirst: 25, weight: 0.4, maxStack: 10, category: "Drinks", anim: "drink", prop: "/Game/Environment/Hogwarts/Meshes/Food/SM_HW_Dishes_Goblet_A.SM_HW_Dishes_Goblet_A" },
   ],
 };
 function loadConfig() {
@@ -112,13 +117,16 @@ function toast(player, type, description) {
 const send = (player, event, payload) => { try { player.emit(event, JSON.stringify(payload)); } catch (_) {} };
 
 // ---- store
+const wantsHrp = config.backend === "hrp" || (config.backend !== "builtin" && Boolean(soft("hrp-inventario")));
 const native = createNative({
   catalog: () => (typeof InventoryCatalog !== "undefined" ? InventoryCatalog : null),
   setTimeout, clearTimeout,
+  // hrp-inventario's client hides the game's own "item added" banners when asked
+  before: (player) => { if (wantsHrp) send(player, "hrp-inventario:quiet", { ms: 8000 }); },
 });
 const emit = (name, ...args) => { try { Events.emit(name, ...args); } catch (_) {} };
 const context = { config, dir: DATA_DIR, files, path, logger, native, soft, owner: ownerOf, setTimeout, clearTimeout, emit, slots: SLOTS, stashSlots: STASH_SLOTS };
-const store = createBuiltin(context);
+const store = wantsHrp ? createHrp(context) : createBuiltin(context);
 
 const lock = util.createLocks();
 const limiter = util.createLimiter({ limit: 30, windowMs: 3000, now: () => Date.now() });
@@ -201,6 +209,22 @@ function takeFromSlot(player, item, amount) {
   saveLayout(player, entry);
 }
 
+// ---- the wand slot
+// Not one of the game's gear slots: the wand stays one of our items, and the layout says which one is in the slot.
+const WAND_SLOT = 1000;
+const isWand = (item) => item.source === "custom" && item.name === "wand";
+const lastWand = new Map(); // playerId -> what the slot held when it was last read
+const inWandSlot = (entry, key) => (entry.map.get(key) || []).some((p) => p[0] === WAND_SLOT);
+function toldWand(player, owner, item) {
+  const metadata = item ? item.metadata || {} : null;
+  const state = `${owner}:${JSON.stringify(metadata)}`;
+  const before = lastWand.get(player.id);
+  lastWand.set(player.id, state);
+  // An empty slot seen for the first time is not a change.
+  if (before === state || (before === undefined && !item)) return;
+  emit("fh-inventory:wandChanged", player, metadata);
+}
+
 async function bagOf(player) {
   if (!ownerOf(player)) throw new Error("Choose a character first.");
   const [custom, entry] = [await store.custom(player), await layoutOf(player)];
@@ -232,6 +256,15 @@ async function bagOf(player) {
     if (sum < item.amount) { if (parts.length) parts[0][1] += item.amount - sum; else parts.push([null, item.amount]); }
     next.set(key, parts);
   }
+  // One wand is in the slot: its place in the list is WAND_SLOT, outside the bag.
+  const wornKey = [...groups].find(([key, item]) => isWand(item) && inWandSlot(entry, key));
+  if (wornKey) {
+    const [key, item] = wornKey;
+    const rest = (next.get(key) || []).map((p) => [...p]);
+    const spare = rest.reduce((t, p) => t + p[1], 0) - (item.amount - 1);
+    for (let i = rest.length - 1, extra = spare; i >= 0 && extra > 0; i--) { const take = Math.min(extra, rest[i][1]); rest[i][1] -= take; extra -= take; }
+    next.set(key, [[WAND_SLOT, 1], ...rest.filter((p) => p[1] > 0)]);
+  }
   let free = 1;
   for (const parts of next.values()) for (const part of parts) {
     if (part[0] != null) continue;
@@ -243,8 +276,10 @@ async function bagOf(player) {
 
   const bag = [];
   for (const [key, item] of groups) for (const [slot, amount] of next.get(key)) {
+    if (slot === WAND_SLOT) { equipment.Wand = { ...item, slot: 0, amount: 1 }; continue; }
     bag.push({ ...item, slot, amount, total: item.amount, weight: item.amount ? (item.weight * amount) / item.amount : 0 });
   }
+  toldWand(player, ownerOf(player).key, equipment.Wand);
   const weight = [...groups.values()].reduce((t, i) => t + i.weight, 0);
   return { bag, equipment, weight, maxWeight: custom.maxWeight, slots: bag.reduce((m, i) => Math.max(m, i.slot), SLOTS) };
 }
@@ -261,7 +296,7 @@ function nearbyList(player) {
     .map((p) => ({ ...p, distance: Math.round(p.distance / 10) * 10 }));
 }
 const publicItem = (i) => ({
-  key: i.key, slot: i.slot, source: i.source, name: i.name, itemId: i.itemId || null, variation: i.variation || "", label: i.label, description: i.description || "",
+  key: i.key, slot: i.slot, source: i.source, name: i.name, itemId: i.itemId || null, variation: i.variation || "", label: i.label, description: (i.metadata && i.metadata.description) || i.description || "",
   icon: i.icon || "", category: i.category || "", kind: i.kind || "item", amount: i.amount, total: i.total != null ? i.total : i.amount,
   weight: i.weight || 0, usable: i.usable === true, gearType: i.gearType || null, equipped: i.equipped === true,
 });
@@ -417,9 +452,7 @@ async function useItem(player, item) {
   takeFromSlot(player, item, 1);
   return true;
 }
-const stillAtUse = new Map();  // playerId -> had been standing still when they used it (told by their client)
 onClient("use", (player, req) => {
-  stillAtUse.set(player.id, req.still === true);
   act(player, null, async () => {
     const { item } = await pick(player, { key: req.key, from: req.slot });
     if (await useItem(player, item)) close(player); else refresh(player);
@@ -455,8 +488,42 @@ const gearSlotName = (player, wanted) => {
   try { slots = (player.gear && player.gear.slots()) || []; } catch (_) {}
   return slots.find((s) => lower(s) === lower(wanted)) || null;
 };
+// Puts one unit of the stack at `from` in the slot; a wand already there takes its place in the bag.
+async function intoWandSlot(player, key, from) {
+  const entry = layouts.get(player.id);
+  const part = partAt(entry.map, key, from);
+  if (!part) throw new Error("Item not found.");
+  const held = [...entry.map.keys()].find((k) => inWandSlot(entry, k));
+  if (held === key) return; // the same wand is already there
+  part[1] -= 1;
+  dropEmpty(entry.map, key);
+  if (held) {
+    const back = keyAt(entry.map, from) ? firstFree(entry.map) : from;
+    partAt(entry.map, held, WAND_SLOT)[0] = back || from;
+  }
+  if (!entry.map.has(key)) entry.map.set(key, []);
+  entry.map.get(key).push([WAND_SLOT, 1]);
+  saveLayout(player, entry);
+  await bagOf(player);
+}
+async function outOfWandSlot(player, to) {
+  await bagOf(player);
+  const entry = layouts.get(player.id);
+  const key = [...entry.map.keys()].find((k) => inWandSlot(entry, k));
+  if (!key) return;
+  const slot = to !== null && !keyAt(entry.map, to) ? to : firstFree(entry.map);
+  if (!slot) throw new Error("No free slots.");
+  partAt(entry.map, key, WAND_SLOT)[0] = slot;
+  saveLayout(player, entry);
+  await bagOf(player);
+}
 onClient("equip", (player, req) => act(player, null, async () => {
   const { m, item } = await pick(player, req);
+  if (isWand(item) || lower(req.slot) === "wand") {
+    if (!isWand(item) || (req.slot && lower(req.slot) !== "wand")) throw new Error("This item does not go in that slot.");
+    await intoWandSlot(player, item.key, item.slot);
+    return refresh(player, 0);
+  }
   if (!item.gearType) throw new Error("This is not a piece of clothing.");
   const slot = gearSlotName(player, item.gearType);
   if (!slot || (req.slot && lower(req.slot) !== lower(slot))) throw new Error("This item does not go in that slot.");
@@ -467,6 +534,7 @@ onClient("equip", (player, req) => act(player, null, async () => {
   refresh(player, 0); setTimeout(() => refresh(player, 0), 500);
 }));
 onClient("unequip", (player, req) => act(player, null, async () => {
+  if (lower(req.slot) === "wand") { await outOfWandSlot(player, intIn(req.to, 1, SLOTS)); return refresh(player, 0); }
   const slot = gearSlotName(player, text(req.slot, 20));
   if (!slot) throw new Error("Invalid slot.");
   const worn = (await bagOf(player)).equipment[GEAR_TYPES.find((t) => lower(t) === lower(slot))];
@@ -668,8 +736,9 @@ setInterval(() => {
 }, 60000);
 
 // ---- stashes
-// Points set by staff.
-const POINTS_FILE = path.resolve(process.cwd(), "data/fh-stashes.json");
+// Points set by staff. A file left by an earlier version (data/hrp-depositi.json) is picked up as it is.
+const legacyPoints = path.resolve(process.cwd(), "data/hrp-depositi.json");
+const POINTS_FILE = fs.existsSync(legacyPoints) ? legacyPoints : path.resolve(process.cwd(), "data/fh-stashes.json");
 let stashFile = { points: [] };
 try { stashFile = files.read(POINTS_FILE) || { points: [] }; } catch (error) { logger.warn(`Stash points not loaded: ${messageOf(error)}`); }
 if (!Array.isArray(stashFile.points)) stashFile.points = [];
@@ -742,7 +811,7 @@ function registerStashPoints() {
   if (interact && interact.register) for (const p of points()) {
     try {
       stashPrompts.push(interact.register({
-        id: `fh-inventory.stash.${p.name}`, resource: "fh-inventory", label: "Stash", description: p.label || "Your personal stash",
+        id: `hrp-deposito.${p.name}`, resource: "fh-inventory", label: "Stash", description: p.label || "Your personal stash",
         position: { x: p.x, y: p.y, z: p.z }, ...(p.areaId ? { areaId: p.areaId } : {}),
         radius: Number(p.radius) || Number(config.stashRadius) || 200, requirements: { character: true },
         handler: ({ player }) => open(player),
@@ -844,7 +913,7 @@ async function addItem(player, name, amount = 1, metadata) {
   const n = intIn(amount, 1, MAX_AMOUNT);
   if (n === null) throw new Error("Invalid amount.");
   const word = text(name, 96).replace(/^native:/i, "");
-  const def = store.getItem(word);
+  const def = store.getItem(word) || (wantsHrp ? store.fromNative(word) : null);
   if (def) await store.add(player, def.name, n, metadata);
   else if (isNativeId(word)) await native.give(player, { itemId: word, amount: n, gearType: gearTypeOf(word), identified: true });
   else throw new Error(`Unknown item '${word}'.`);
@@ -865,7 +934,23 @@ async function getCount(player, name) {
   if (store.getItem(word)) return Number(await store.count(player, word)) || 0;
   return native.rows(player).filter((r) => lower(r.itemId) === lower(word)).reduce((t, r) => t + r.count, 0);
 }
+// The metadata of the wand in the slot, or null. Reading also reports a change (fh-inventory:wandChanged).
+const wornWand = (player) => lock([playerKey(player)], async () => {
+  const worn = (await bagOf(player)).equipment.Wand;
+  return worn ? worn.metadata || {} : null;
+});
+// Puts a wand from the bag in the slot if the slot is empty. True when a wand is in the slot afterwards.
+const wearWand = (player) => lock([playerKey(player)], async () => {
+  const m = await bagOf(player);
+  if (m.equipment.Wand) return true;
+  const item = m.bag.find(isWand);
+  if (!item) return false;
+  await intoWandSlot(player, item.key, item.slot);
+  refresh(player);
+  return true;
+});
 const api = Object.freeze({
+  wornWand, wearWand,
   registerItem: (def) => store.registerItem(def),
   getItem: (name) => store.getItem(name),
   addItem, removeItem, getCount,
@@ -884,39 +969,48 @@ try { Exports.register("inventory", api); Exports.register("fitting", fitting); 
 
 // ---- food
 const FOOD = list(config.food).filter((f) => f && /^[a-z0-9_]{2,40}$/.test(String(f.name)));
-const ANIMS = new Set(["eat_small", "eat_large", "eat_candy", "eat_food", "drink_beer", "drink_tea", "drink_water", "drink_potion"]);
-// The animation first, then the hunger. Every extra is optional.
-function eat(player, food) {
-  const hunger = Math.max(0, Math.min(100, Number(food.hunger) || 0));
-  const hud = soft("fh-hud");
-  const feed = (delay) => setTimeout(() => {
-    if (!hud || !hud.addHunger || !hunger) return;
-    try { hud.addHunger(player, hunger); toast(player, "success", `${food.label || food.name}: hunger +${hunger}`); } catch (_) {}
-  }, delay);
-  const emotes = food.emote && soft("hmp-emotes");
-  if (emotes && emotes.emotes) {
-    const times = stillAtUse.get(player.id) === false ? 1 : 2, gap = clampInt(food.emoteGapMs, 300, 10000, 1600);
-    const play = () => { try { emotes.emotes.play(player, food.emote); } catch (error) { logger.warn(`Emote '${food.emote}' not played: ${messageOf(error)}`); } };
-    play();
-    if (times > 1) setTimeout(play, gap);
-    if (Number(food.emoteMs) > 0) setTimeout(() => { try { emotes.emotes.stop(player); } catch (_) {} }, Number(food.emoteMs) + (times - 1) * gap);
-    return feed(Number(food.delayMs) || 1500 + (times - 1) * gap);
-  }
-  if (food.clip) {
-    const ms = clampInt(food.clipMs, 500, 30000, 3500);
-    send(player, "fh-inventory:anim", { clip: String(food.clip), clipMs: ms });
-    if (food.prop && food.prop.path) {
-      try { player.equipProp(String(food.prop.path), { socket: food.prop.socket || "SKT_RightHandSocket", ...(food.prop.offset ? { offset: food.prop.offset } : {}) }); } catch (error) { logger.warn(`Prop not equipped: ${messageOf(error)}`); }
-      setTimeout(() => { try { player.clearProp(); } catch (_) {} }, ms);
-    }
-    return feed(Number(food.delayMs) || Math.max(500, ms - 500));
-  }
-  send(player, "fh-inventory:anim", {
-    anim: ANIMS.has(food.anim) ? food.anim : "eat_small", times: clampInt(food.bites, 1, 8, 2), gapMs: clampInt(food.biteMs, 300, 6000, 1600),
-    startMs: food.startMs != null ? Number(food.startMs) : 300, body: bodyOf(player),
-  });
-  feed(Number(food.delayMs) || 3700);
+// The hand each clip brings to the mouth (an item's `socket` overrides it).
+const HANDS = { eat: "SKT_LeftHandSocket", drink: "SKT_RightHandSocket", drink_beer: "SKT_LeftHandSocket" };
+// The game's own eating and drinking clips, one per body. They play on the whole body, so they stop if the player walks off.
+const CLIPS = {
+  eat: { male: "Animation/Human/Hu_Env_InterAct_Apple_Eat_anm", female: "Animation/Human/Human_F/HuF_Env_InterAct_Apple_Eat_anm" },
+  drink: { male: "Animation/Human/Hu_Env_IntrAct_Drink_Water_anm", female: "Animation/Human/Human_F/HuF_Env_IntrAct_Drink_Water_anm" },
+  drink_beer: { male: "Animation/Human/Hu_Env_IntrAct_Drink_Beer_anm", female: "Animation/Human/Human_F/HuF_Env_InterAct_Drink_Beer_anm" },
+};
+const PROP_KEY = "fh-food";
+const meals = new Map();   // playerId -> timer of the meal being eaten
+function endMeal(player) {
+  if (!meals.has(player.id)) return;
+  clearTimeout(meals.get(player.id));
+  meals.delete(player.id);
+  try { player.clearProp(PROP_KEY); } catch (_) {}
 }
+// The animation with the item in hand, then the hunger and thirst.
+function eat(player, food) {
+  const gain = (v) => Math.max(0, Math.min(100, Number(v) || 0));
+  const hunger = gain(food.hunger), thirst = gain(food.thirst);
+  const hud = soft("fh-hud");
+  const ms = clampInt(food.clipMs, 500, 30000, 4000);
+  const clips = CLIPS[food.anim] || CLIPS.eat;
+  const clip = bodyOf(player) === "female" ? clips.female : clips.male;
+  endMeal(player);
+  if (food.prop) {
+    try { player.equipProp(String(food.prop), { key: PROP_KEY, socket: food.socket || HANDS[food.anim] || HANDS.eat, ...(food.offset ? { offset: food.offset } : {}) }); }
+    catch (error) { logger.warn(`Prop for '${food.name}' not equipped: ${messageOf(error)}`); }
+  }
+  meals.set(player.id, setTimeout(() => endMeal(player), ms));
+  send(player, "fh-inventory:anim", { clip: `/Game/${clip}.${clip.split("/").pop()}`, clipMs: ms });
+  setTimeout(() => {
+    if (!hud) return;
+    const got = [];
+    try {
+      if (hunger && hud.addHunger) { hud.addHunger(player, hunger); got.push(`hunger +${hunger}`); }
+      if (thirst && hud.addThirst) { hud.addThirst(player, thirst); got.push(`thirst +${thirst}`); }
+      if (got.length) toast(player, "success", `${food.label || food.name}: ${got.join(", ")}`);
+    } catch (_) {}
+  }, Number(food.delayMs) || Math.max(500, ms - 500));
+}
+onClient("mealStopped", (player) => endMeal(player));
 function registerItems() {
   const entries = [
     ...list(config.items),
@@ -925,8 +1019,14 @@ function registerItems() {
       usable: true, consumable: true,
       async use(ctx) {
         const hud = soft("fh-hud");
-        const level = hud && hud.getHunger ? hud.getHunger(ctx.player) : null;
-        if (level != null && level >= 99.5) { ctx.cancelled = true; toast(ctx.player, "inform", "You are not hungry."); return; }
+        if (meals.has(ctx.player.id)) { ctx.cancelled = true; toast(ctx.player, "inform", "You are already eating or drinking."); return; }
+        // refused only when everything it restores is already full
+        const full = (value, getter) => { const level = Number(value) > 0 && hud && hud[getter] ? hud[getter](ctx.player) : null; return level == null ? !(Number(value) > 0) : level >= 99.5; };
+        if (full(f.hunger, "getHunger") && full(f.thirst, "getThirst") && (Number(f.hunger) > 0 || Number(f.thirst) > 0)) {
+          ctx.cancelled = true;
+          toast(ctx.player, "inform", Number(f.thirst) > 0 && !(Number(f.hunger) > 0) ? "You are not thirsty." : Number(f.thirst) > 0 ? "You are not hungry or thirsty." : "You are not hungry.");
+          return;
+        }
         eat(ctx.player, f);
       },
     })),
@@ -1042,6 +1142,7 @@ function forget(player, leaving) {
   const key = restored.get(player.id);
   if (key) keep(player, leaving);
   closeState(player.id);
+  lastWand.delete(player.id);
   layouts.delete(player.id);
   clearTimeout(dressTimers.get(player.id));
   clearTimeout(pendingSend.get(player.id));
@@ -1056,7 +1157,7 @@ Events.on("playerDisconnect", (player) => {
   if (!player) return;
   forget(player, true);
   fittingHidden.delete(player.id);
-  stillAtUse.delete(player.id);
+  endMeal(player);
   limiter.forget(player.id);
 });
 Events.on("worldReady", (player) => { broadcastDrops(player); announceStashes(player); });
@@ -1076,6 +1177,7 @@ function start() {
   logger.info(`Inventory ready: ${store.name} store, ${SLOTS} slots, ${points().length} stash point(s).`);
 }
 Events.on("resourceStart", (name) => {
+  if (name === "hrp-inventario" && wantsHrp) registerItems();
   if ((name === "hmp-interact") && stashFile) registerStashPoints();
 });
 Events.on("resourceStop", (name) => {

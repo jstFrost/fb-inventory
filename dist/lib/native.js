@@ -11,7 +11,7 @@ const isCoin = (row) => /^knuts$/i.test(row.itemId || "");
 const pretty = (id) => String(id || "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
 
 module.exports = function createNative(ctx) {
-  const { catalog, setTimeout, clearTimeout } = ctx;
+  const { catalog, setTimeout, clearTimeout, before } = ctx;
   const rows = (player) => {
     try { return (player.inventory && player.inventory.list()) || []; } catch (_) { return []; }
   };
@@ -35,7 +35,7 @@ module.exports = function createNative(ctx) {
         if (error) reject(Object.assign(new Error(error.message || error.code || "Refused."), { code: error.code }));
         else resolve(result);
       };
-      try { player.inventory[method](...args, done); } catch (error) { clearTimeout(timer); reject(error); }
+      try { before(player); player.inventory[method](...args, done); } catch (error) { clearTimeout(timer); reject(error); }
     });
   }
   const take = (player, stack) => call(player, "remove", [stack.itemId, stack.amount, stack.variation ? { variation: stack.variation } : {}]);

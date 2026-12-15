@@ -1,5 +1,8 @@
 # fh-inventory
 
+> **Status: pre-release (0.5.0).** It runs on a live server but is not finished: names, config keys and the item
+> format can still change before 1.0, and not everything has been tested in every situation. Feedback is welcome.
+
 A slot inventory for ArcaneMP in the style of ox_inventory: bag, clothing slots, give, drop and pick up,
 personal stashes, food. **It needs nothing but ArcaneMP.**
 
@@ -16,10 +19,11 @@ Used only when they are present:
 | Resource | What changes |
 | --- | --- |
 | `hmp-core` | one bag per character instead of one per account |
+| `hrp-inventario` (with `hmp-core`) | custom items, stashes and saving stay there, so shops and banks keep seeing the same bag |
 | `hmp-admin` | its permissions are honoured (`admin.inventory`, `admin.environment`) |
 | `hmp-interact` | stash prompts (otherwise a small F2 hint) |
 | `fh-target` | "Give item" on players, "Pick up" on drops |
-| `fh-lib`, `fh-hud`, `hmp-emotes` | notifications, hunger, eating emotes |
+| `fh-lib`, `fh-hud` | notifications, hunger and thirst |
 
 ## Use
 
@@ -34,9 +38,10 @@ A new character wears the clothes it receives (once; what you take off stays off
 
 | Key | Meaning |
 | --- | --- |
+| `backend` | `auto` (default), `builtin`, `hrp` |
 | `slots`, `maxWeight`, `stashSlots` | sizes (`maxWeight` applies to the built-in store; 0 = no limit) |
 | `items` | your items: `{ name, label, description, category, weight, maxStack, usable, consumable }` |
-| `food` | food and drink, with `hunger`, `emote` or `anim` |
+| `food` | food and drink, with `hunger`, `thirst`, `anim` and `prop` |
 | `startingGear`, `startingItems` | built-in store: what a new player receives |
 | `giveDistance`, `pickupDistance` | cm |
 | `maxDrops`, `maxDropsPerPlayer`, `dropLifetimeMinutes`, `dropModel`, `dropScale` | ground drops |
@@ -93,11 +98,12 @@ inv.registerItem({ name: "healing_draught", label: "Healing Draught", usable: tr
 ```json
 "food": [
   { "name": "treacle_tart", "label": "Treacle Tart", "description": "Golden and sticky.", "hunger": 30,
-    "weight": 0.3, "maxStack": 10, "category": "Food", "anim": "eat_large", "emote": "eatfoodlarge" }
+    "weight": 0.3, "maxStack": 10, "category": "Food", "anim": "eat",
+    "prop": "/Game/Environment/Hogsmeade/Common/Meshes/Food/SM_HM_Pastry_D.SM_HM_Pastry_D" }
 ]
 ```
 
-`hunger` is how much of the 0-100 gauge it fills. `anim` is a built-in eating animation (`eat_small`, `eat_large`, `eat_candy`, `eat_food`, `drink_beer`, `drink_tea`, `drink_water`, `drink_potion`); `emote` plays an `hmp-emotes` emote instead when that resource is running. With `fh-hud` running, food is refused while the player is not hungry.
+`hunger` and `thirst` are how much of the 0-100 gauges it fills. `anim` is `eat`, `drink` or `drink_beer`: the game's own clip, male or female after the character. `prop` is the game mesh held meanwhile (left hand for `eat` and `drink_beer`, right for `drink`); `socket`, `offset` (`x`, `y`, `z`, `pitch`, `yaw`, `roll`, `scale`), `clipMs` (4000) and `delayMs` adjust it. The clip moves the whole body, so it stops if the player walks off (the item is still used). With `fh-hud` running, food is refused while the gauges it fills are full.
 
 **Giving items**
 
@@ -122,7 +128,95 @@ inv.registerHook("drop", ({ player }) => false);    // use, give, drop, pickup, 
 inv.registerStash({ name: "kitchen", label: "Kitchen", x: 0, y: 0, z: 0, radius: 200 });
 ```
 
-Event `fh-inventory:itemUsed (player, name, metadata)` fires after a custom item is used.
+Every event, hook and export is listed in **Events, hooks and exports (reference)** below.
+
+## Events, hooks and exports (reference)
+
+Everything another script can listen to, call or refuse. Names are exact; payloads are as listed.
+Events starting `fh-inventory:` that are not listed here are internal between the resource's server and client: do not depend on them.
+
+### Server events you can listen to
+
+| Event | Arguments | When |
+| --- | --- | --- |
+| `fh-inventory:itemUsed` | `(player, name, metadata)` | after an item of this resource was used and the use was not cancelled: items from `items`, food and drink from `food`, and anything added with `registerItem`. Not fired for the game's own items. |
+| `fh-inventory:wandChanged` | `(player, metadata \| null)` | the wand in the wand slot changed; `metadata` is the wand's data, `null` when the slot was emptied |
+
+```js
+Events.on("fh-inventory:itemUsed", (player, name, metadata) => {
+  if (name === "treacle_tart") player.sendChat("Sticky fingers.");   // runs for config items AND food
+});
+```
+
+### Hooks: refuse an action
+
+`inv.registerHook(event, fn)` (see "For other resources"). `fn(payload)` may be async. Return `false` to refuse, anything else
+allows. If your hook throws, the error is logged and the action is **allowed**. It returns a function that removes the hook.
+
+| Hook | Payload | Fired before |
+| --- | --- | --- |
+| `use` | `{ player, item }` | using any item, including the game's own |
+| `give` | `{ player, target, item, amount }` | giving to another player |
+| `drop` | `{ player, item, amount }` | dropping on the ground |
+| `pickup` | `{ player, item, amount }` | picking up a drop |
+| `deposit` | `{ player, stash, item, amount }` | putting an item into a stash (`stash` is its name) |
+| `withdraw` | `{ player, stash, item, amount }` | taking an item out of a stash |
+
+`item` has `key`, `slot`, `source` (`"custom"` or `"native"`), `name`, `itemId`, `variation`, `label`, `description`, `icon`, `category`,
+`kind`, `amount`, `total`, `weight`, `usable`, `gearType`, `equipped`.
+
+```js
+// no eating or drinking while someone is fighting
+inv.registerHook("use", ({ player, item }) => !(item.category === "Food" || item.category === "Drinks") || !inCombat(player));
+```
+
+### Exports
+
+`Imports.get("fh-inventory").inventory`:
+
+| Call | Does |
+| --- | --- |
+| `registerItem(def)` | adds an item (see "Creating items"); `def.use(ctx)` runs when it is used. In `ctx`, set `ctx.cancelled = true` to refuse (the unit comes back) or `ctx.consume = false` to keep the item |
+| `getItem(name)` | the item definition, or nothing |
+| `addItem(player, name, amount, metadata?)` | gives items (a game item id also works); rejects when there is no room |
+| `removeItem(player, name, amount, metadata?)` | takes items |
+| `getCount(player, name)` / `hasItem(player, name, amount = 1)` | how many the player has / whether at least `amount` |
+| `open(player)` / `close(player)` | opens or closes the inventory page |
+| `registerHook(event, fn)` | see above |
+| `registerStash({ name, label, x, y, z, radius })` | a stash point; returns a function that removes it |
+| `wornWand(player)` / `wearWand(player)` | the metadata of the wand in the slot (or `null`) / puts a wand from the bag in the slot |
+
+`Imports.get("fh-inventory").fitting` is for clothing shops: `set(playerId, itemIds)` hides pieces lent for a fitting from the bag, `clear(playerId)` shows them again.
+
+### Recipes: food and drink
+
+**1. Plain food** (config only): add it to `food`, nothing else. It plays the eating animation, fills hunger and thirst through `fh-hud`
+and is refused while both gauges it fills are full.
+
+**2. Food with an extra effect**: keep it in `food` and react to the event.
+
+```js
+Events.on("fh-inventory:itemUsed", (player, name) => {
+  if (name === "pumpkin_juice") Imports.get("fh-hud").addStamina(player, 30);
+  if (name === "butterbeer") player.sendChat("Warm all the way down.");
+});
+```
+
+**3. Food that needs a condition**: a hook (refuse any use) or `use(ctx)` (refuse one item).
+
+```js
+inv.registerItem({ name: "sherbet_lemon", label: "Sherbet Lemon", weight: 0.05, maxStack: 20, usable: true, consumable: true,
+  use(ctx) {
+    if (isInClass(ctx.player)) { ctx.cancelled = true; ctx.player.sendChat("Not during the lesson!"); return; }
+    Imports.get("fh-hud").addHunger(ctx.player, 5);
+  } });
+```
+
+**4. Giving food from a script** (a shop, a job, a feast): `await inv.addItem(player, "treacle_tart", 3)`.
+
+**5. Reacting to hunger**: listen to the `fh-hud` events (`fh-hud:hungerChanged`, `fh-hud:starving`, `fh-hud:thirstChanged`, `fh-hud:dehydrated`), see the `fh-hud` documentation.
+
+**6. A food of your own that does not use the `food` list**: register it with `registerItem` and `usable: true`, `consumable: true`, and in `use` call `Imports.get("fh-hud").addHunger(player, n)` / `addThirst`. The animation and prop are only played for items in `food`.
 
 ## Security
 
@@ -138,6 +232,7 @@ Ground drops: `data/fh-drops.json`. Stash points: `data/fh-stashes.json`. Back u
 ## Limits
 
 - A server crash can lose or repeat the last second of changes of the built-in store.
+- With `hrp-inventario`, game items cannot go into stashes.
 - No durability, crafting or vehicle trunks.
 
 ## Licence

@@ -53,6 +53,7 @@ function iconOf(x) {
   const u = String(it.icon || "");
   const m = /([a-z]+)\.svg$/i.exec(u);
   if (m && TYPE_ICONS.includes(m[1].toLowerCase())) return "./icons/" + m[1].toLowerCase() + ".svg";
+  if (/^\.\/icons\/[\w-]+\.webp$/.test(u)) return u; // a picture shipped with this resource
   return /^https?:\/\//i.test(u) ? u : FALLBACK;
 }
 

@@ -21,18 +21,7 @@
     if (raw && typeof raw === "object") return raw;
     try { return JSON.parse(String(raw || "{}")); } catch (_) { return {}; }
   };
-  // When the player last moved. The inventory freezes the character while it is open, so "still" means: no movement for STILL_MS before the item was used.
-  const STILL_MS = 8000;
-  let lastMoveAt = Date.now(), lastPos = null;
-  setInterval(() => {
-    try {
-      const p = LocalPlayer.getPosition();
-      if (p && lastPos && Math.hypot(p.x - lastPos.x, p.y - lastPos.y) > 8) lastMoveAt = Date.now();   // > 40 cm/s
-      lastPos = p ? { x: p.x, y: p.y } : null;
-    } catch (_) {}
-  }, 500);
   const toServer = (event) => (raw) => {
-    if (event === "use" && raw && typeof raw === "object") raw = { ...raw, still: Date.now() - lastMoveAt > STILL_MS };
     const payload = raw && typeof raw === "object" ? JSON.stringify(raw) : String(raw || "{}");
     try { Events.emitServer(`fh-inventory:${event}`, payload); } catch (_) {}
   };
@@ -162,70 +151,37 @@
   // The page is created ahead of time, so the first opening is instant.
   setTimeout(() => { ensureView(); try { Events.emitServer("fh-inventory:hello", "{}"); } catch (_) {} }, 1500);
 
-  // Eating and drinking: the game's own partial-body abilities, so the player can keep walking while they eat.
-  const ABL = "/Game/Pawn/Student/Abilities/";
-  const ANIMS = {
-    eat_small: ABL + "Interactions/PartialBody/ABL_EatFoodSmall.ABL_EatFoodSmall_C",
-    eat_large: ABL + "Interactions/PartialBody/ABL_EatFoodLarge.ABL_EatFoodLarge_C",
-    eat_candy: ABL + "Interactions/PartialBody/ABL_EatCandy.ABL_EatCandy_C",
-    eat_food: ABL + "PartialBody/UseInventoryItem/Food/ABL_EatFood.ABL_EatFood_C",
-    drink_beer: ABL + "Interactions/PartialBody/ABL_DrinkBeer.ABL_DrinkBeer_C",
-    drink_tea: ABL + "Interactions/PartialBody/ABL_DrinkTea.ABL_DrinkTea_C",
-    drink_water: ABL + "Interactions/PartialBody/ABL_DrinkWater.ABL_DrinkWater_C",
-    drink_potion: ABL + "PartialBody/UseInventoryItem/Potion/ABL_DrinkPotion.ABL_DrinkPotion_C",
-  };
-  // The clip is short, so it is played several times (bites) with a pause between; the first one waits a moment so the closing inventory window cannot cut it.
-  let animRun = 0;
-  function playOnce(path, first) {
-    const other = first === "PartialBody" ? "FullBody" : "PartialBody";
-    for (const channel of [first, other]) {
-      try { if (LocalPlayer.playAbility(path, channel)) return `ok:${channel}`; } catch (error) { return `error:${(error && error.message) || error}`; }
-    }
-    return "false";
-  }
+  // Eating and drinking: the clip the server picked (the item is already in the hand). It is a whole-body clip,
+  // so it starts once the window has closed and stops as soon as the player walks, instead of sliding along.
+  const START_MS = 300, MOVE_CM = 30;
+  let meal = 0, watcher = null;
   Events.on("fh-inventory:anim", (raw) => {
-    const v = parse(raw);
-    // a single animation clip of the game for a set time (set in the item's `clip` / `clipMs`)
-    if (v.clip) {
-      const ms = Math.max(500, Math.min(30000, Number(v.clipMs) || 3500));
-      const base = String(v.clip).replace(/^\/?(Game\/)?/, "");
-      const path = `/Game/${base}.${base.split("/").pop()}`;
-      const run = ++animRun;
+    const v = parse(raw), clip = String(v.clip || "");
+    if (!clip.startsWith("/Game/")) return;
+    const ms = Math.max(500, Math.min(30000, Number(v.clipMs) || 4000));
+    const run = ++meal;
+    clearInterval(watcher);
+    setTimeout(() => {
+      if (run !== meal) return;   // a newer meal replaces this one
+      // the HUD must not hide native pieces while the clip runs: ask it to hold off
       try { Events.emit("fh-hud:pauseSweep", JSON.stringify({ ms: ms + 2000 })); } catch (_) {}
-      let result = "false";
-      try { result = LocalPlayer.playClip(path, { loop: false, hold: false }) ? "ok" : "false"; } catch (error) { result = `error:${(error && error.message) || error}`; }
-      try { Events.emitServer("fh-inventory:animResult", JSON.stringify({ anim: base, result: `clip/${result}` })); } catch (_) {}
-      setTimeout(() => { if (run === animRun) { try { LocalPlayer.stopEmote(); } catch (_) {} } }, ms);
-      return;
-    }
-    const name = String(v.anim || ""), path = ANIMS[name];
-    const times = Math.max(1, Math.min(8, Math.trunc(Number(v.times)) || 1)), gap = Math.max(300, Math.min(6000, Number(v.gapMs) || 1700));
-    const run = ++animRun;
-    // the HUD must not hide native pieces while the ability runs (it can cancel it): ask it to hold off
-    try { Events.emit("fh-hud:pauseSweep", JSON.stringify({ ms: (Number(v.startMs) || 0) + 6000 })); } catch (_) {}
-    let n = 0;
-    const step = () => {
-      if (run !== animRun) return;   // a newer meal replaces this one
-      // A partial-body ability does not show while the character is in its upright idle state.
-      // The game's short "base to pick flowers" clip (a small bend forward) is played first to get it out of that state; then the ability starts.
-      const prelude = path && v.prelude !== false;
-      // two versions of the clip exist: the adult "hamlets" one carries a flowers prop, the kid one ("PickFlowers") does not, so that one is the default
-      const M = v.body === "female" ? "F" : "M";
-      const clip = v.preludeClip === "hamlet" ? `/Game/Animation/Human/Stations/Silver/Hamlets/HU${M}_STN_STND_FS_FlowerPick_Tr_Base2Pick_anm`
-        : `/Game/Animation/Human/Kid/Stations/Child/KID${M}_STN_STND_FS_PickFlowers_Tr_Base2PickFlowers_anm`;
-      let preluded = false;
-      if (prelude) { try { preluded = !!LocalPlayer.playClip(`${clip}.${clip.split("/").pop()}`, { loop: false, hold: false, rate: Math.max(0.1, Math.min(4, Number(v.preludeRate) || 1)) }); } catch (_) {} }
-      const play = () => {
-        if (run !== animRun) return;
-        if (preluded) { try { LocalPlayer.playClip(""); } catch (_) {} }   // clear the bend, the ability follows
-        const channel = v.channel === "PartialBody" || v.channel === "FullBody" ? v.channel : "PartialBody";
-        const result = path ? `${preluded ? "prelude" : "direct"}/${playOnce(path, channel)}` : "unknown-anim";
-        if (n === 0) { try { Events.emitServer("fh-inventory:animResult", JSON.stringify({ anim: name, result })); } catch (_) {} }
-        if (++n < times && path && !/\/false$/.test(result)) setTimeout(step, gap);
-      };
-      if (preluded) setTimeout(play, Math.max(300, Math.min(4000, Number(v.preludeMs) || 1300))); else play();
-    };
-    setTimeout(step, Math.max(0, Math.min(5000, Number.isFinite(Number(v.startMs)) ? Number(v.startMs) : 300)));
+      let ok = false, result = "false";
+      try { ok = LocalPlayer.playClip(clip, { loop: false, hold: false }) === true; result = ok ? "ok" : "false"; } catch (error) { result = `error:${(error && error.message) || error}`; }
+      try { Events.emitServer("fh-inventory:animResult", JSON.stringify({ anim: clip.split(".").pop(), result })); } catch (_) {}
+      if (!ok) return;
+      let from = null;
+      try { from = LocalPlayer.getPosition(); } catch (_) {}
+      const started = Date.now();
+      watcher = setInterval(() => {
+        let p = null;
+        try { p = LocalPlayer.getPosition(); } catch (_) {}
+        const moved = !!(from && p) && Math.hypot(p.x - from.x, p.y - from.y) > MOVE_CM;
+        if (!moved && Date.now() - started < ms) return;
+        clearInterval(watcher);
+        try { LocalPlayer.stopEmote(); } catch (_) {}
+        if (moved) { try { Events.emitServer("fh-inventory:mealStopped", "{}"); } catch (_) {} }
+      }, 150);
+    }, START_MS);
   });
 
   console.info("[fh-inventory] F2 = inventory");
