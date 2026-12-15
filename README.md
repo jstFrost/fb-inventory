@@ -28,9 +28,15 @@ Used only when they are present:
 ## Use
 
 - **F2** or `/inventory` (`/inv`, `/bag`). Near a stash point the stash opens with it.
+  The bag opens on the left, turned slightly towards the middle so the character stays visible; the "Gear" drawer (worn clothes, wand, broom) slides
+  out at its side from the tab on its edge (the page remembers it, and opens them by itself when clothes are dragged).
+  The drawer also holds the wand slot and the **broom slot**: only the broom in that slot can be flown (the client
+  puts any other broom back in the game's storage and lands a rider whose broom is not in the slot). The small round
+  button on the cloak slot raises and lowers the hood. The stash, or the people
+  nearby and the ground, open on the right.
 - Drag to move. **Shift + drag**: half a stack. **Ctrl + click** or double click: quick action (wear, take off, use, store, take). Right click: menu. The search box dims what does not match.
 - **Give**: drag onto a player in *Nearby*. **Drop**: drag onto *Ground*.
-- Staff: `/giveitem <item> [amount] [player]`, `/giveitem list`, `/stashpoint add <name> [radius] [label]`, `/stashpoint remove <name>`, `/stashes`.
+- Staff: `/giveitem <item> [amount] [player]`, `/giveitem list`, `/stashpoint add <name> [radius] [label]`, `/stashpoint group <name> <group|none> [grade]`, `/stashpoint remove <name>`, `/stashes`.
 
 A new character wears the clothes it receives (once; what you take off stays off). Turn it off with `autoDress: false`.
 
@@ -117,7 +123,16 @@ inv.registerItem({ name: "healing_draught", label: "Healing Draught", usable: tr
 - New characters: `startingItems` and `startingGear` in the config (built-in store).
 - Scripts: `await inv.addItem(player, "healing_draught", 2)`. The name can also be a game item id, such as `Edurus`.
 
-**Stashes**: staff stand where they want one and run `/stashpoint add <name> [radius] [label]`; scripts use `inv.registerStash`. Each player has their own contents in every stash.
+**Stashes**: staff stand where they want one and run `/stashpoint add <name> [radius] [label]`; scripts use `inv.registerStash`.
+- **Private** (the default): one place, but every character has their own contents there.
+- **Group**: `/stashpoint group <name> house:slytherin` (or `job:police`, any `hmp-core` group key; add a
+  number for a minimum grade) turns the point into one stash shared by that group. Only members can open it;
+  anyone else just gets their bag. One member at a time: while someone has it open (inventory open, standing
+  at it) the next member gets their bag and "This stash is in use by someone else."; it frees up when they close,
+  walk away or leave. `/stashpoint group <name> none`
+  makes it private again. Houses come from `hmp-houses` (`house:gryffindor`, `house:slytherin`...), jobs from
+  `hmp-jobs` (`job:<id>`). In `data/fh-stashes.json` this is `"group"` and `"minimumGrade"` on the point.
+  Group contents are kept in `data/fh-inventory/_shared.json`.
 
 Item definitions are read when the resource starts: restart the resource (`ensure fh-inventory`) after editing the config.
 

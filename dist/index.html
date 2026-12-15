@@ -22,12 +22,28 @@
     * { box-sizing:border-box; }
     [hidden] { display:none !important; }
     html,body { margin:0; width:100%; height:100%; overflow:hidden; background:transparent; color:var(--text); font-family:var(--serif); user-select:none; }
-    body { display:grid; place-items:center; background:radial-gradient(ellipse at 50% 50%,rgba(14,14,16,.5),rgba(3,4,6,.86)); }
+    /* Two panels at the sides, turned slightly towards the middle, where the character stays visible:
+       the player's own inventory on the left, a stash (shared or private) or what is around on the right. */
+    body { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:0 3.5vw; perspective:1600px;
+      background:linear-gradient(90deg,rgba(3,4,6,.82),rgba(8,9,11,.35) 34%,transparent 50%,rgba(8,9,11,.35) 66%,rgba(3,4,6,.82)); }
     body.dragging, body.dragging * { cursor:grabbing !important; }
-    .shell { position:relative; display:flex; flex-direction:column; gap:14px; width:max-content; max-width:calc(100vw - 24px); max-height:94vh; padding:22px 26px 16px;
+    .shell { position:relative; display:flex; flex-direction:column; gap:14px; width:max-content; max-width:calc(62vw - 24px); max-height:94vh; padding:22px 26px 16px;
       border:1px solid var(--edge); border-radius:10px; background:linear-gradient(135deg,rgba(34,28,22,.96),var(--glass) 42%,rgba(10,11,13,.92));
-      box-shadow:0 32px 100px rgba(0,0,0,.72), inset 0 0 50px rgba(194,149,41,.06); animation:in .18s var(--ease); }
-    @keyframes in { from { opacity:0; transform:translateY(8px) } }
+      box-shadow:0 32px 100px rgba(0,0,0,.72), inset 0 0 50px rgba(194,149,41,.06); }
+    .shell:after { content:""; position:absolute; inset:0; border-radius:10px; pointer-events:none;
+      background:radial-gradient(ellipse 70% 40% at 50% 0,rgba(223,193,123,.09),transparent 70%), radial-gradient(ellipse 80% 30% at 50% 100%,rgba(0,0,0,.35),transparent 70%); }
+    .shell > * { position:relative; z-index:1; }
+    .shell > .brace, .shell > .crest, .shell > .toast { position:absolute; }
+    #shell { width:min-content; margin-right:150px; transform-origin:left center; transform:rotateY(9deg); animation:inL .2s var(--ease); }
+    /* The left panel is as wide as the bag: the header wraps under it, the seven worn slots shrink to fit the same width. */
+    #shell .head { flex-wrap:wrap; row-gap:10px; }
+    #shell .head h1 { white-space:nowrap; }
+    .head .tools { display:flex; align-items:center; gap:14px; width:100%; padding:9px 10px; border-radius:8px; background:rgba(0,0,0,.22); box-shadow:inset 0 0 0 1px rgba(223,193,123,.07); }
+    .head .tools #search { flex:1; min-width:0; }
+    .head .tools .weight .bar { width:80px; }
+    #side { transform-origin:right center; transform:rotateY(-9deg); animation:inR .2s var(--ease); min-width:calc(var(--cell) * 3 + 70px); }
+    @keyframes inL { from { opacity:0; transform:translateX(-24px) rotateY(9deg) } }
+    @keyframes inR { from { opacity:0; transform:translateX(24px) rotateY(-9deg) } }
     .shell:before { content:""; position:absolute; inset:5px; border:1px solid rgba(223,193,123,.07); border-radius:7px; pointer-events:none; }
     .crest { position:absolute; left:50%; margin-left:-36px; width:72px; height:22px; pointer-events:none; filter:drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
     .crest svg { width:100%; height:100%; display:block; overflow:visible; }
@@ -35,8 +51,9 @@
     .brace { position:absolute; top:50%; width:16px; height:64px; margin-top:-32px; pointer-events:none; }
     .brace.l { left:-12px; } .brace.r { right:-12px; transform:scaleX(-1); }
     .head { display:flex; align-items:center; gap:18px; padding:0 4px 12px; background:var(--line) bottom/100% 1px no-repeat; }
+    .head .name { display:flex; flex-direction:column; gap:3px; min-width:0; }
     .head h1 { margin:0; font:700 20px/1 var(--display); letter-spacing:.17em; text-transform:uppercase; color:var(--gold); text-shadow:0 0 14px rgba(223,193,123,.25); }
-    .who { font:italic 14px var(--serif); color:var(--faint); max-width:190px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .who { font:italic 13px var(--serif); color:var(--faint); max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .spacer { flex:1; }
     #search { width:150px; padding:7px 10px 7px 28px; border:1px solid var(--dim); border-radius:6px; color:var(--text); font:13px var(--serif); outline:none; transition:border-color .15s, background-color .15s;
       background:rgba(16,15,13,.7) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%23dfc17b' stroke-opacity='.65' stroke-width='1.5'/%3E%3Cpath d='M10 10l4 4' stroke='%23dfc17b' stroke-opacity='.65' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") 9px 50%/13px no-repeat; }
@@ -62,14 +79,38 @@
     .title b { font:600 10px var(--display); letter-spacing:.12em; color:var(--faint); }
     #groundBox { margin-top:4px; }
     .sc { width:58px; height:14px; flex:none; } .sc.r { transform:scaleX(-1); }
-    .equip { display:grid; grid-template-columns:var(--cell); gap:8px; justify-content:center; }
+    /* Worn clothes: a drawer that slides out of the right side of the bag panel, level with the bag's title,
+       opened by the tab on that edge. Two columns: the seven slots and the hood. */
+    .bagp { position:relative; }
+    .wornWrap { position:absolute; left:calc(100% + 26px); top:-4px; display:flex; align-items:flex-start; z-index:2; }
+    .drawer { display:none; padding:4px 14px 14px; border:1px solid var(--edge); border-left:0; border-radius:0 10px 10px 0;
+      background:radial-gradient(ellipse at 0 0,rgba(223,193,123,.08),transparent 60%),linear-gradient(135deg,rgba(30,25,20,.98),rgba(12,13,15,.96));
+      box-shadow:18px 20px 50px rgba(0,0,0,.6), inset 8px 0 14px -10px rgba(0,0,0,.8); }
+    .drawer.open { display:block; animation:slide .18s var(--ease); }
+    @keyframes slide { from { opacity:0; transform:translateX(-14px) } }
+    .drawer .title { margin-bottom:10px; }
+    .wornGrid { display:grid; grid-template-columns:repeat(2,var(--cell)); grid-auto-rows:var(--cell); gap:8px; }
+    .equip { display:contents; }
+    .wornGrid .hoodBtn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; width:auto; margin:0; padding:0; border-radius:8px; }
+    .hoodBtn b { font:700 10px var(--display); letter-spacing:.16em; }
+    .hoodBtn i { font:italic 11.5px var(--serif); letter-spacing:0; text-transform:none; color:var(--faint); }
+    .hoodBtn.up i { color:var(--gold-hi); }
+    .fold { display:flex; flex-direction:column; align-items:center; gap:8px; margin-top:0; padding:14px 6px; border:1px solid var(--edge); border-left:0; border-radius:0 8px 8px 0;
+      background:linear-gradient(90deg,rgba(40,33,24,.96),rgba(20,18,16,.94)); color:var(--gold); box-shadow:8px 8px 20px rgba(0,0,0,.45);
+      font:700 10px var(--display); letter-spacing:.24em; text-transform:uppercase; transition:background .15s, color .15s; }
+    .fold:hover { background:linear-gradient(90deg,rgba(70,56,36,.96),rgba(30,26,20,.94)); color:var(--gold-hi); }
+    .fold span { writing-mode:vertical-rl; transform:rotate(180deg); }
+    .fold small { font:italic 11px var(--serif); letter-spacing:0; text-transform:none; color:var(--faint); }
+    .fold .chev { width:7px; height:7px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(-45deg); transition:transform .2s var(--ease); }
+    .fold[aria-expanded="true"] { color:var(--gold-hi); }
+    .fold[aria-expanded="true"] .chev { transform:rotate(135deg); }
     .grid { display:grid; grid-template-columns:repeat(6,var(--cell)); grid-auto-rows:var(--cell); gap:8px; align-content:start; max-height:calc(var(--cell) * 6 + 40px); overflow:hidden auto; scrollbar-width:none; contain:content; }
     .grid::-webkit-scrollbar { display:none; }
     #ground, #nearbyBox { width:calc(var(--cell) * 3 + 16px); }
     #ground { grid-template-columns:repeat(3,var(--cell)); max-height:calc(var(--cell) * 3 + 16px); }
-    .slot { --r:transparent; position:relative; width:var(--cell); height:var(--cell); border-radius:6px;
-      background:radial-gradient(ellipse at 50% 35%,rgba(255,255,255,.035),transparent 70%),rgba(8,9,10,.5);
-      box-shadow:inset 0 0 0 1px rgba(223,193,123,.08), inset 0 -2px 0 var(--r);
+    .slot { --r:transparent; position:relative; width:var(--cell); height:var(--cell); border-radius:8px;
+      background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(0,0,0,.22)),radial-gradient(ellipse at 50% 35%,rgba(255,255,255,.03),transparent 70%),rgba(8,9,10,.55);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.035), inset 0 0 0 1px rgba(223,193,123,.09), inset 0 -2px 0 var(--r), inset 0 6px 12px -8px rgba(0,0,0,.9);
       transition:background-color .15s, box-shadow .15s; }
     .slot.has { cursor:grab; background:radial-gradient(ellipse at 50% 40%,rgba(223,193,123,.08),transparent 72%),rgba(16,15,13,.72); box-shadow:inset 0 0 0 1px rgba(223,193,123,.16), inset 0 -2px 0 var(--r); }
     .slot.has:hover, .slot.has:focus-visible { background:radial-gradient(ellipse at 50% 40%,rgba(223,193,123,.18),transparent 75%),rgba(30,26,19,.85);
@@ -100,7 +141,7 @@
     .dropzone { margin-top:8px; padding:14px 6px; border:1px dashed var(--edge); border-radius:7px; text-align:center; font:600 10px var(--display); letter-spacing:.1em; text-transform:uppercase; color:var(--faint); transition:color .15s, border-color .15s, background .15s; }
     .dropzone.target { color:var(--gold-hi); border-color:var(--gold-hi); background:rgba(223,193,123,.1); box-shadow:0 0 14px rgba(223,193,123,.2); }
     .dropzone.invalid { color:var(--danger); border-color:var(--danger); }
-    .foot { display:flex; justify-content:space-between; gap:12px; padding-top:10px; background:var(--line) top/100% 1px no-repeat; font:12px var(--serif); color:var(--faint); }
+    .foot { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 14px; padding-top:10px; background:var(--line) top/100% 1px no-repeat; font:11.5px var(--serif); color:var(--faint); opacity:.85; }
     .foot kbd { padding:1px 6px; border:1px solid var(--edge); border-radius:4px; font:600 10px var(--display); color:var(--gold); }
     .tip, .menu, .split { position:fixed; display:none; border-radius:8px; background:linear-gradient(145deg,rgba(34,28,22,.99),rgba(15,17,20,.985)); border:1px solid var(--edge); box-shadow:0 14px 36px rgba(0,0,0,.75); }
     .tip { left:0; top:0; z-index:40; max-width:270px; padding:11px 13px; pointer-events:none; animation:fade .12s ease-out; }
@@ -134,9 +175,220 @@
     @media (prefers-reduced-motion:reduce) { *, *:before, *:after { animation:none !important; transition:none !important; } }
     @media (max-width:1180px) { :root { --cell:56px; } .search-wide { display:none; } }
     /* Short screens (720p): smaller cells so the worn column and the footer fit inside the window. */
-    @media (max-height:800px) { :root { --cell:54px; } .equip { gap:6px; } .item { padding:7px 3px 3px; } .item img { width:30px; height:30px; } .item .lb { font-size:10.5px; } .ph img { width:32px; height:32px; } .shell { gap:10px; padding-top:18px; } .hoodBtn { margin-top:8px; } }
+    @media (max-height:800px) { :root { --cell:54px; } .wornGrid { gap:6px; } .item { padding:7px 3px 3px; } .item img { width:30px; height:30px; } .item .lb { font-size:10.5px; } .ph img { width:32px; height:32px; } .shell { gap:10px; padding-top:18px; } .hoodBtn { margin-top:8px; } }
     @media (max-height:620px) { :root { --cell:46px; } .ph span, .tag { font-size:8px; } }
-    @media (max-width:900px) { :root { --cell:48px; } .shell { padding:16px 12px 12px; } .body { flex-wrap:wrap; overflow:auto; scrollbar-width:none; } .panel + .panel:before { display:none; } .foot { display:none; } .weight .bar { width:50px; } }
+    @media (max-width:900px) { :root { --cell:44px; } body { padding:0 10px; gap:10px; } .shell { padding:16px 12px 12px; } #shell, #side { transform:none; } .foot { display:none; } .weight .bar { width:50px; } .who { display:none; } }
+    /* ===== Magic book: parchment pages in a dark leather binding, inked titles, a ribbon bookmark for the worn clothes. ===== */
+    .shell, .drawer { --text:#2f2215; --soft:rgba(47,34,21,.85); --faint:rgba(92,68,40,.85); --gold:#6e4a1c; --gold-hi:#3e2708;
+      --dim:rgba(110,74,28,.18); --edge:rgba(96,64,26,.4); --ink:#2f2215; --page:#e8d9b3; }
+    .shell { border:0; border-radius:6px 14px 14px 6px; padding:26px 30px 18px;
+      background:
+        radial-gradient(ellipse 120% 90% at 50% 45%,transparent 55%,rgba(110,72,30,.32)),
+        radial-gradient(circle at 18% 22%,rgba(255,246,220,.32),transparent 42%),
+        radial-gradient(circle at 80% 85%,rgba(150,110,60,.18),transparent 45%),
+        repeating-linear-gradient(0deg,rgba(120,90,50,.035) 0 2px,transparent 2px 5px),
+        linear-gradient(160deg,#e6d4a8,#d6bd88 55%,#c6a76f);
+      box-shadow:0 0 0 2px #2a170c, 0 0 0 9px #4a2b17, 0 0 0 10px #8a6a3a, 0 0 0 12px #2a170c, 0 34px 90px rgba(0,0,0,.75), inset 0 0 40px rgba(90,55,20,.28); }
+    #side { border-radius:14px 6px 6px 14px; }
+    .shell:before { inset:7px; border:1px dashed rgba(110,74,28,.35); border-radius:4px 10px 10px 4px; }
+    #side:before { border-radius:10px 4px 4px 10px; }
+    .shell:after { background:none; }
+    .shell > .brace { display:none; }
+    .head { background:none; border-bottom:0; padding-bottom:6px; }
+    .head h1 { color:#5a3a12; font-size:22px; letter-spacing:.2em; text-shadow:0 1px 0 rgba(255,245,220,.6); }
+    .who { color:#7a5a32; }
+    .head .tools { background:rgba(120,84,40,.1); box-shadow:inset 0 0 0 1px rgba(110,74,28,.22), inset 0 1px 3px rgba(80,50,20,.18); }
+    #search { color:var(--ink); background-color:rgba(255,248,228,.55); border-color:rgba(110,74,28,.3); }
+    #search::placeholder { color:rgba(92,68,40,.7); }
+    #search:focus { background-color:rgba(255,250,236,.85); border-color:rgba(110,74,28,.6); }
+    .coins { color:#4a3010; }
+    .weight .bar { background:rgba(90,60,25,.18); box-shadow:inset 0 0 0 1px rgba(110,74,28,.3); }
+    .weight .bar i { background:linear-gradient(90deg,#7a4e1a,#b07a2e); box-shadow:none; }
+    .x { background:rgba(110,74,28,.12); border-color:rgba(110,74,28,.4); color:#5a3a12; }
+    .x:hover { background:#5a3a12; color:#f1e3c0; }
+    .title { color:#5a3a12; }
+    .title b { color:#7a5a32; }
+    .sc { filter:sepia(1) saturate(1.6) brightness(.55); }
+    .panel + .panel:before { background:linear-gradient(180deg,transparent,rgba(110,74,28,.35) 20%,rgba(110,74,28,.35) 80%,transparent); }
+    .slot { border-radius:5px;
+      background:radial-gradient(ellipse at 50% 40%,rgba(255,250,232,.25),transparent 70%),rgba(120,84,40,.13);
+      box-shadow:inset 0 0 0 1px rgba(110,74,28,.28), inset 0 2px 6px rgba(80,50,20,.28), inset 0 -2px 0 var(--r), 0 1px 0 rgba(255,248,226,.55); }
+    .slot.has { background:radial-gradient(ellipse at 50% 40%,rgba(255,250,232,.55),transparent 75%),rgba(150,110,60,.16);
+      box-shadow:inset 0 0 0 1px rgba(110,74,28,.45), inset 0 2px 6px rgba(80,50,20,.22), inset 0 -2px 0 var(--r), 0 1px 0 rgba(255,248,226,.6); }
+    .slot.has:hover, .slot.has:focus-visible { background:radial-gradient(ellipse at 50% 40%,rgba(255,252,238,.8),transparent 75%),rgba(170,125,60,.22);
+      box-shadow:inset 0 0 0 1px #8a5a1e, inset 0 -2px 0 var(--r), 0 0 10px rgba(150,95,25,.35); }
+    .slot.target { background:rgba(190,140,60,.3); box-shadow:inset 0 0 0 2px #7a4e1a, 0 0 12px rgba(150,95,25,.4); }
+    .item img { filter:drop-shadow(0 2px 2px rgba(60,35,10,.45)); }
+    .item .lb { color:var(--ink); font-weight:400; }
+    .item .q { background:#5a3a12; color:#f6e9c8; text-shadow:none; }
+    .n { color:#7a4e1a; }
+    .ph img { opacity:.45; filter:sepia(1) brightness(.5); }
+    .ph span, .tag { color:#7a5a32; }
+    .tag { color:#f6e9c8; background:linear-gradient(180deg,transparent,rgba(60,35,12,.7)); }
+    .chip { background:rgba(120,84,40,.1); border-color:rgba(110,74,28,.22); }
+    .chip:hover, .chip.focus, .chip.target { background:rgba(150,105,45,.2); border-color:rgba(110,74,28,.5); }
+    .chip .av { background:#5a3a12; color:#f1e3c0; }
+    .chip b { color:var(--ink); } .chip i { color:#7a5a32; }
+    .empty, .dropzone { color:#7a5a32; border-color:rgba(110,74,28,.35); }
+    .dropzone.target { color:#3e2708; border-color:#7a4e1a; background:rgba(150,105,45,.18); box-shadow:none; }
+    .foot { background:linear-gradient(90deg,transparent,rgba(110,74,28,.4),transparent) top/100% 1px no-repeat; color:#7a5a32; }
+    .foot kbd { border-color:rgba(110,74,28,.45); color:#5a3a12; background:rgba(255,248,228,.4); }
+    .hoodBtn { background:rgba(120,84,40,.13); border-color:rgba(110,74,28,.4); color:#5a3a12; }
+    .hoodBtn:hover { background:rgba(150,105,45,.25); }
+    .hoodBtn.up { background:rgba(150,105,45,.3); border-color:#7a4e1a; color:#3e2708; }
+    /* The worn clothes are a loose page tucked behind the cover; the tab is a ribbon bookmark. */
+    .wornWrap { left:calc(100% + 30px); }
+    .drawer { border:0; border-radius:0 8px 8px 0; padding:6px 14px 14px;
+      background:radial-gradient(ellipse 110% 90% at 40% 45%,transparent 55%,rgba(110,72,30,.3)),linear-gradient(160deg,#e2cfa2,#cfb47e);
+      box-shadow:0 0 0 2px #2a170c, 0 0 0 7px #4a2b17, 0 0 0 8px #8a6a3a, 0 0 0 10px #2a170c, 16px 20px 44px rgba(0,0,0,.6), inset 10px 0 16px -10px rgba(70,40,10,.6);
+      margin-left:10px; }
+    .fold { margin-left:10px; border:0; border-radius:0 0 4px 4px; padding:14px 7px 22px; color:#f3dfae;
+      background:linear-gradient(90deg,#5e1515,#8a2424 50%,#5e1515); box-shadow:3px 6px 12px rgba(0,0,0,.5);
+      clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 10px),0 100%); }
+    .fold:hover { background:linear-gradient(90deg,#6e1a1a,#a02c2c 50%,#6e1a1a); color:#fff2cf; }
+    .fold small { color:rgba(243,223,174,.8); }
+    .fold[aria-expanded="true"] { color:#fff2cf; }
+    /* ===== Compact and quiet: smaller pages and cells, names only in the tooltip, thin binding, no hint line. ===== */
+    :root { --cell:50px; }
+    body { padding:0 2.5vw; background:linear-gradient(90deg,rgba(3,4,6,.45),transparent 30%,transparent 70%,rgba(3,4,6,.45)); }
+    .shell { gap:8px; padding:14px 16px 14px; max-height:90vh;
+      box-shadow:0 0 0 1px #2a170c, 0 0 0 5px #4a2b17, 0 0 0 6px #8a6a3a, 0 0 0 7px #2a170c, 0 18px 50px rgba(0,0,0,.6), inset 0 0 30px rgba(90,55,20,.25); }
+    .shell:before { inset:5px; }
+    #shell { transform:rotateY(7deg); margin-right:120px; }
+    #side { transform:rotateY(-7deg); min-width:0; }
+    @keyframes inL { from { opacity:0; transform:translateX(-24px) rotateY(7deg) } }
+    @keyframes inR { from { opacity:0; transform:translateX(24px) rotateY(-7deg) } }
+    .shell > .crest, .foot { display:none; }
+    .head { gap:10px; padding:0 2px 2px; }
+    .head h1 { font-size:15px; letter-spacing:.22em; }
+    .who { font-size:11.5px; }
+    .x { width:26px; height:26px; font-size:11px; border-radius:5px; }
+    .head .tools { gap:10px; padding:0; background:none; box-shadow:none; }
+    #search { padding:5px 8px 5px 24px; font-size:12px; background-position:7px 50%; background-size:11px; }
+    .coins { font-size:12px; } .coins img { width:17px; height:17px; }
+    .weight { font-size:9px; gap:6px; } .weight b { font-size:11.5px; } .head .tools .weight .bar { width:56px; height:4px; }
+    .panel { padding:2px 0 4px; }
+    .title { min-height:16px; margin-bottom:7px; font-size:10px; letter-spacing:.24em; }
+    .sc { width:40px; height:10px; }
+    .grid { gap:5px; max-height:calc(var(--cell) * 6 + 25px); }
+    .slot { border-radius:4px; }
+    .item { padding:4px; }
+    .item img { width:32px; height:32px; }
+    .item .lb { display:none; }
+    .item .q { top:2px; right:2px; min-width:14px; padding:0 3px; font-size:9px; }
+    .n { top:2px; left:4px; font-size:8px; }
+    #ground, #nearbyBox { width:calc(var(--cell) * 3 + 10px); }
+    #ground { max-height:calc(var(--cell) * 3 + 10px); }
+    .chip { padding:5px 7px; gap:7px; margin-bottom:4px; } .chip .av { width:20px; height:20px; font-size:10px; } .chip b { font-size:10px; } .chip i { font-size:10px; }
+    .empty, .dropzone { padding:9px 6px; font-size:10.5px; }
+    .wornWrap { left:calc(100% + 16px); top:-2px; }
+    .drawer { margin-left:7px; padding:4px 10px 10px;
+      box-shadow:0 0 0 1px #2a170c, 0 0 0 5px #4a2b17, 0 0 0 6px #8a6a3a, 0 0 0 7px #2a170c, 12px 14px 30px rgba(0,0,0,.5), inset 8px 0 12px -8px rgba(70,40,10,.6); }
+    .wornGrid { gap:5px; }
+    .equip .ph span, .ph span { font-size:7.5px; }
+    .ph img { width:26px; height:26px; }
+    .hoodBtn b { font-size:8.5px; } .hoodBtn i { font-size:10px; }
+    .fold { margin-left:7px; padding:10px 5px 18px; font-size:8.5px; gap:6px; }
+    @media (max-height:800px) { :root { --cell:44px; } .item img { width:28px; height:28px; } }
+    /* The bag decides the panel's width: the search box takes only the room left beside coins and weight. */
+    .head .tools #search { width:0; flex:1 1 0; }
+    .grid { justify-content:center; }
+    /* The hood: a small round button pinned to the top corner of the cloak slot (second row, second column). */
+    .wornGrid { position:relative; }
+    .wornGrid .hoodBtn { position:absolute; z-index:3; width:18px; height:18px; margin:0; padding:0; display:grid; place-items:center; border-radius:50%;
+      top:calc(var(--cell) + 5px + 3px); left:calc(var(--cell) * 2 + 5px - 21px);
+      background:#efe0b8; border:1px solid rgba(110,74,28,.55); box-shadow:0 1px 3px rgba(60,35,10,.45); color:#7a5a32; cursor:pointer; }
+    .wornGrid .hoodBtn svg { width:11px; height:11px; fill:currentColor; }
+    .wornGrid .hoodBtn:hover { background:#f7ebc9; color:#3e2708; border-color:#7a4e1a; }
+    .wornGrid .hoodBtn.up { background:#5a3a12; color:#f6e9c8; border-color:#2a170c; }
+    /* ===== Dark metal: our colours (gold on dark) on the same compact book. Dark leather pages, a brushed-gold frame
+       with brass rivets at the corners, gold titles with a metal sheen, a gold tab for the worn clothes. Last, so it wins. ===== */
+    .shell, .drawer { --text:#f2ead9; --soft:rgba(242,234,217,.78); --faint:rgba(190,176,150,.78); --gold:#dfc17b; --gold-hi:#f6e7c1;
+      --dim:rgba(223,193,123,.12); --edge:rgba(223,193,123,.28); --ink:#f2ead9;
+      --metal:linear-gradient(135deg,#4a3a22 0%,#b8955f 18%,#f3e2b4 32%,#8c6b3e 48%,#d9bd84 64%,#5b4428 82%,#a8875a 100%); }
+    .shell { border:2px solid transparent;
+      background:
+        radial-gradient(ellipse 70% 35% at 50% 0,rgba(223,193,123,.07),transparent 70%) padding-box,
+        radial-gradient(ellipse 120% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.45)) padding-box,
+        linear-gradient(160deg,#1d1914,#121110 55%,#0c0b0a) padding-box,
+        var(--metal) border-box;
+      box-shadow:0 0 0 1px rgba(0,0,0,.9), 0 18px 50px rgba(0,0,0,.7), inset 0 0 30px rgba(0,0,0,.55), inset 0 1px 0 rgba(246,231,193,.08); }
+    .shell:before { inset:4px; border:1px solid rgba(223,193,123,.16); }
+    /* Brass rivets in the four corners of each panel. */
+    .shell:after { inset:5px; border-radius:inherit;
+      background:
+        radial-gradient(circle at 5px 5px,#f6e7c1 0,#b8955f 1.6px,#4a3a22 3px,transparent 3.6px) left top/12px 12px no-repeat,
+        radial-gradient(circle at 7px 5px,#f6e7c1 0,#b8955f 1.6px,#4a3a22 3px,transparent 3.6px) right top/12px 12px no-repeat,
+        radial-gradient(circle at 5px 7px,#f6e7c1 0,#b8955f 1.6px,#4a3a22 3px,transparent 3.6px) left bottom/12px 12px no-repeat,
+        radial-gradient(circle at 7px 7px,#f6e7c1 0,#b8955f 1.6px,#4a3a22 3px,transparent 3.6px) right bottom/12px 12px no-repeat; }
+    .head h1, .title > span, .drawer .title span { background:linear-gradient(180deg,#fbeec9 10%,#dfc17b 45%,#9e7844 80%); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 1px 1px rgba(0,0,0,.8)); }
+    .who { color:var(--faint); }
+    .head .tools { background:none; box-shadow:none; }
+    #search { color:var(--text); background-color:rgba(0,0,0,.35); border-color:rgba(223,193,123,.18); }
+    #search::placeholder { color:var(--faint); }
+    #search:focus { background-color:rgba(0,0,0,.5); border-color:rgba(223,193,123,.5); }
+    .coins { color:var(--gold-hi); }
+    .weight .bar { background:rgba(0,0,0,.55); box-shadow:inset 0 0 0 1px rgba(223,193,123,.18); }
+    .weight .bar i { background:linear-gradient(90deg,#79603a,#dfc17b 70%,#f6e7c1); box-shadow:0 0 5px rgba(223,193,123,.4); }
+    .x { background:rgba(0,0,0,.3); border-color:rgba(223,193,123,.3); color:var(--gold); }
+    .x:hover { background:var(--metal); color:#17140e; border-color:transparent; }
+    .title { color:var(--gold); }
+    .title b { color:var(--faint); }
+    .sc { filter:none; }
+    .panel + .panel:before { background:var(--vline); }
+    .slot { background:linear-gradient(180deg,rgba(255,255,255,.02),rgba(0,0,0,.25)),rgba(6,6,7,.6);
+      box-shadow:inset 0 0 0 1px rgba(223,193,123,.1), inset 0 2px 6px rgba(0,0,0,.7), inset 0 -2px 0 var(--r), 0 1px 0 rgba(246,231,193,.04); }
+    .slot.has { background:radial-gradient(ellipse at 50% 40%,rgba(223,193,123,.1),transparent 72%),rgba(16,15,13,.75);
+      box-shadow:inset 0 0 0 1px rgba(223,193,123,.22), inset 0 2px 6px rgba(0,0,0,.6), inset 0 -2px 0 var(--r); }
+    .slot.has:hover, .slot.has:focus-visible { background:radial-gradient(ellipse at 50% 40%,rgba(223,193,123,.2),transparent 75%),rgba(30,26,19,.88);
+      box-shadow:inset 0 0 0 1px rgba(246,231,193,.75), inset 0 -2px 0 var(--r), 0 0 10px rgba(223,193,123,.22); }
+    .slot.target { background:rgba(46,40,26,.9); box-shadow:inset 0 0 0 2px var(--gold-hi), 0 0 12px rgba(223,193,123,.35); }
+    .item img { filter:drop-shadow(0 2px 3px rgba(0,0,0,.8)); }
+    .item .q { background:var(--metal); color:#17140e; font-weight:800; box-shadow:0 1px 2px rgba(0,0,0,.6); }
+    .n { color:var(--gold); }
+    .ph img { opacity:.3; filter:grayscale(.4); }
+    .ph span { color:var(--faint); }
+    .tag { color:var(--gold); background:linear-gradient(180deg,transparent,rgba(0,0,0,.75)); }
+    .chip { background:rgba(255,255,255,.03); border-color:rgba(255,255,255,.06); }
+    .chip:hover, .chip.focus, .chip.target { background:linear-gradient(90deg,rgba(223,193,123,.16),transparent); border-color:rgba(223,193,123,.4); }
+    .chip .av { background:var(--metal); color:#17140e; }
+    .chip b { color:var(--text); } .chip i { color:var(--faint); }
+    .empty, .dropzone { color:var(--faint); border-color:rgba(223,193,123,.2); }
+    .dropzone.target { color:var(--gold-hi); border-color:var(--gold-hi); background:rgba(223,193,123,.08); }
+    /* Worn drawer: the same dark page in its own gold frame; the tab is a gold metal plate. */
+    .drawer { border:2px solid transparent; border-left:0;
+      background:radial-gradient(ellipse 110% 90% at 40% 45%,transparent 55%,rgba(0,0,0,.45)) padding-box, linear-gradient(160deg,#1b1713,#0f0e0d) padding-box, var(--metal) border-box;
+      box-shadow:0 0 0 1px rgba(0,0,0,.9), 12px 14px 30px rgba(0,0,0,.6), inset 8px 0 12px -8px rgba(0,0,0,.9); }
+    .fold { color:#1a140b; background:var(--metal); box-shadow:2px 4px 10px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,250,230,.5); text-shadow:0 1px 0 rgba(255,245,215,.35); }
+    .fold:hover { color:#000; filter:brightness(1.1); background:var(--metal); }
+    .fold small { color:rgba(26,20,11,.75); }
+    .fold[aria-expanded="true"] { color:#000; }
+    .wornGrid .hoodBtn { background:var(--metal); border:1px solid rgba(0,0,0,.7); color:#1a140b; box-shadow:0 1px 3px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,250,230,.5); }
+    .wornGrid .hoodBtn:hover { filter:brightness(1.12); color:#000; }
+    .wornGrid .hoodBtn.up { background:#1a140b; color:var(--gold-hi); border-color:var(--gold); }
+    /* Both panels as tall as the taller one (the bag): one grid row, centred on the screen; the right panel's
+       content fills the height it gets (a stash shows more rows, the nearby/ground column keeps its top). */
+    body { display:grid; grid-template-columns:auto auto; justify-content:space-between; align-content:center; align-items:stretch; }
+    #shell, #side { max-height:90vh; }
+    #side > .panel:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
+    /* height 0: the stash's 150 slots must not make the row taller than the bag; it scrolls in the room it gets. */
+    #side #sgrid { flex:1 1 0; height:0; min-height:0; max-height:none; }
+    /* The right column shows one panel at a time (stash, or nearby + ground): no divider line on its left. */
+    #side > .panel:before { display:none; }
+    /* Sharper: a gentler turn (a 3D-turned page is resampled, so text and icons soften with the angle),
+       crisp text, and the icons scaled smoothly. */
+    #shell { transform:rotateY(4deg); } #side { transform:rotateY(-4deg); }
+    @keyframes inL { from { opacity:0; transform:translateX(-24px) rotateY(4deg) } }
+    @keyframes inR { from { opacity:0; transform:translateX(24px) rotateY(-4deg) } }
+    #shell, #side { backface-visibility:hidden; -webkit-font-smoothing:antialiased; text-rendering:geometricPrecision; }
+    .item img, .ph img { image-rendering:auto; }
+    /* The right panel is as wide as its grid, like the bag: the stash title must not widen it (it shortens instead). */
+    #side #stashw, #side #sidew { width:calc(var(--cell) * 6 + 25px); box-sizing:content-box; padding-left:0; padding-right:0; }
+    #side .title { min-width:0; overflow:hidden; }
+    #side .title span, #side .title b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    /* Stash title on two lines: the kind between the ornaments, the house and count under it, smaller. */
+    #stashw > .title { flex-wrap:wrap; row-gap:1px; }
+    #stashw > .title #stashName { order:9; flex:1 0 100%; text-align:center; font-size:9px; letter-spacing:.12em; color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   </style>
 </head>
 <body>
@@ -154,20 +406,30 @@
     <div class="crest top"><svg viewBox="0 0 40 12"><use href="#notch"/></svg></div>
     <div class="crest bot"><svg viewBox="0 0 40 12"><use href="#notch"/></svg></div>
     <div class="head">
-      <h1>Inventory</h1><span class="who" id="who"></span><span class="spacer"></span>
-      <input id="search" type="text" placeholder="Search..." maxlength="40" autocomplete="off" />
-      <div class="coins" id="coins" hidden><img id="coinsIcon" alt="" src="./icons/coin.svg" /><span id="coinsN">0</span></div>
-      <div class="weight">Weight <span class="bar" id="wbar"><i></i></span><b id="wtext">0</b></div>
+      <div class="name"><h1>Inventory</h1><span class="who" id="who"></span></div><span class="spacer"></span>
       <button class="x" id="close" title="Close (F2 / Esc)">&#10005;</button>
+      <div class="tools">
+        <input id="search" type="text" placeholder="Search..." maxlength="40" autocomplete="off" />
+        <div class="coins" id="coins" hidden><img id="coinsIcon" alt="" src="./icons/coin.svg" /><span id="coinsN">0</span></div>
+        <div class="weight">Weight <span class="bar" id="wbar"><i></i></span><b id="wtext">0</b></div>
+      </div>
     </div>
-    <div class="body">
-      <div class="panel"><div class="title">Worn</div><div class="equip" id="equip"></div><button type="button" class="hoodBtn" id="hoodBtn">Hood: down</button></div>
-      <div class="panel"><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Bag</span><svg class="sc r"><use href="#scroll"/></svg></div><div class="grid" id="grid"></div></div>
-      <div class="panel" id="stashw" hidden><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Stash</span> <b id="stashName"></b><svg class="sc r"><use href="#scroll"/></svg></div><div class="grid" id="sgrid"></div></div>
-      <div class="panel" id="sidew"><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Nearby</span><svg class="sc r"><use href="#scroll"/></svg></div><div id="nearbyBox"></div><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Ground</span><svg class="sc r"><use href="#scroll"/></svg></div><div id="groundBox"><div class="grid" id="ground"></div><div class="dropzone" id="dropzone"><span>Drag here to drop</span></div></div></div>
+    <div class="panel bagp"><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Bag</span><svg class="sc r"><use href="#scroll"/></svg></div><div class="grid" id="grid"></div>
+      <div class="wornWrap">
+        <div class="drawer" id="wornDrawer"><div class="title"><span>Gear</span></div>
+          <div class="wornGrid"><div class="equip" id="equip"></div><button type="button" class="hoodBtn" id="hoodBtn" title="Hood: down" aria-label="Hood: down"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2c-3 0-5.2 2.4-5.2 5.6 0 2.6 1.2 4.7 2.6 6h5.2c1.4-1.3 2.6-3.4 2.6-6 0-3.2-2.2-5.6-5.2-5.6Zm0 3.3c1.5 0 2.6 1.3 2.6 3 0 1.6-1.1 2.9-2.6 2.9S5.4 10.1 5.4 8.5c0-1.7 1.1-3 2.6-3Z"/></svg></button></div></div>
+        <button type="button" class="fold" id="wornFold" aria-expanded="false" aria-controls="wornDrawer" title="Gear: clothes, wand and broom"><i class="chev"></i><span>Gear</span><small id="wornCount"></small></button>
+      </div>
     </div>
-    <div class="foot"><span><kbd>Ctrl</kbd>+click: quick action &middot; <kbd>Shift</kbd>+drag: half &middot; Drag onto a player to give</span><span><kbd>Esc</kbd> close</span></div>
+    <div class="foot"><span><kbd>Ctrl</kbd>+click quick action</span><span><kbd>Shift</kbd>+drag half</span><span>Drag onto a player to give</span><span><kbd>Esc</kbd> close</span></div>
     <div class="toast" id="toast"></div>
+  </section>
+  <section class="shell" id="side">
+    <svg class="brace l"><use href="#brace"/></svg><svg class="brace r"><use href="#brace"/></svg>
+    <div class="crest top"><svg viewBox="0 0 40 12"><use href="#notch"/></svg></div>
+    <div class="crest bot"><svg viewBox="0 0 40 12"><use href="#notch"/></svg></div>
+    <div class="panel" id="stashw" hidden><div class="title"><svg class="sc"><use href="#scroll"/></svg><span id="stashKind">Stash</span> <b id="stashName"></b><svg class="sc r"><use href="#scroll"/></svg></div><div class="grid" id="sgrid"></div></div>
+    <div class="panel" id="sidew"><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Nearby</span><svg class="sc r"><use href="#scroll"/></svg></div><div id="nearbyBox"></div><div class="title"><svg class="sc"><use href="#scroll"/></svg><span>Ground</span><svg class="sc r"><use href="#scroll"/></svg></div><div id="groundBox"><div class="grid" id="ground"></div><div class="dropzone" id="dropzone"><span>Drag here to drop</span></div></div></div>
   </section>
   <div class="tip" id="tip"></div>
   <div class="menu" id="menu"></div>
@@ -181,11 +443,15 @@ const send = (n, p) => { try { callEvent(n, JSON.stringify(p || {})); } catch (_
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const k = (s) => String(s || "").toLowerCase();
 
-const SLOT_INFO = { wand: "Wand", head: "Hat", face: "Face", neck: "Neck", back: "Cloak", hand: "Hands", outfit: "Outfit" };
-const EQUIP_ORDER = ["head", "face", "neck", "back", "hand", "outfit", "wand"];
-// The wand slot is not game clothing: it takes our wand item and nothing else.
+const SLOT_INFO = { wand: "Wand", broom: "Broom", head: "Hat", face: "Face", neck: "Neck", back: "Cloak", hand: "Hands", outfit: "Outfit" };
+const EQUIP_ORDER = ["head", "face", "neck", "back", "hand", "outfit", "wand", "broom"];
+// The wand and broom slots are not game clothing: the wand slot takes our wand item, the broom slot one of the game's
+// brooms (only the broom there can be flown).
 const isWand = (it) => !!it && it.source === "custom" && it.name === "wand";
-const slotOf = (it) => (isWand(it) ? "wand" : it.gearType);
+const isBroom = (it) => !!it && it.source === "native" && !it.gearType && /^broom/i.test(it.itemId || "");
+const slotOf = (it) => (isWand(it) ? "wand" : isBroom(it) ? "broom" : it.gearType);
+// The empty slot's picture: the game's own for clothing, a faded broom for the broom slot.
+const emptyPicture = (t) => (t === "broom" ? "./icons/items/UI_T_Broom8.webp" : `./icons/gear/UI_T_GA_${t[0].toUpperCase() + t.slice(1)}_Hidden.webp`);
 const RARITY = { basic: "Common", common: "Uncommon", rare: "Rare", epic: "Epic", legendary: "Legendary" };
 const rarityOf = (it) => { const m = /_(Basic|Common|Rare|Epic|Legendary)$/i.exec(it.itemId || ""); return m ? k(m[1]) : null; };
 function labelOf(it) {
@@ -252,10 +518,13 @@ function render() {
   }
   EQUIP_ORDER.forEach((t, i) => {
     const it = equipItem(t);
-    const empty = `<div class="ph"><img src="./icons/gear/UI_T_GA_${t[0].toUpperCase() + t.slice(1)}_Hidden.webp" alt="" draggable="false" onerror="this.style.display='none'"/><span>${SLOT_INFO[t]}</span></div>`;
+    const empty = `<div class="ph"><img src="${emptyPicture(t)}" alt="" draggable="false" onerror="this.style.display='none'"/><span>${SLOT_INFO[t]}</span></div>`;
     equip.children[i].dataset.equip = equipName(t);
     paintSlot(equip.children[i], it, empty, it ? `<span class="tag">${SLOT_INFO[t]}</span>` : "", false);
   });
+
+  const worn = EQUIP_ORDER.filter((t) => equipItem(t)).length;
+  $("#wornCount").textContent = `${worn}/${EQUIP_ORDER.length}`;
 
   const hot = Number(model.hotbar) || 0;
   paintGrid($("#grid"), model.slots || 40, "slot", bag(), (s) => (s <= hot ? `<span class="n">${s}</span>` : ""));
@@ -263,6 +532,8 @@ function render() {
   $("#stashw").hidden = !st;
   $("#sidew").hidden = !!st;
   if (st) {
+    // Shared (house, guild...) or private: the server may say which with `shared`; otherwise it is just a stash.
+    $("#stashKind").textContent = st.shared === true ? "Shared stash" : st.shared === false ? "Private stash" : "Stash";
     $("#stashName").textContent = `${st.label || st.name || ""} ${(st.items || []).length}/${st.slots}`;
     paintGrid($("#sgrid"), st.slots || 150, "sslot", stash());
   } else {
@@ -428,6 +699,8 @@ document.addEventListener("mousemove", (e) => {
     drag.started = true; hideTip();
     document.body.classList.add("dragging");
     drag.el.classList.add("lifted");
+    // Clothes dragged from the bag: show the worn slots so they can be dropped there.
+    if (drag.from.slot != null && slotOf(drag.it) && !wornOpen) { wornOpen = true; paintWorn(); }
     const g = document.createElement("div"); g.className = "ghost"; g.innerHTML = `<img src="${esc(iconOf(drag.it))}" alt=""/>`;
     document.body.appendChild(g); drag.ghost = g;
   }
@@ -498,8 +771,20 @@ window.addEventListener("model", (e) => {
   render();
 });
 window.addEventListener("actionError", (e) => toast((e.detail && e.detail.message) || "Action failed."));
+// The worn clothes slide out at the side of the bag; the page remembers whether they were open.
+let wornOpen = false;
+try { wornOpen = localStorage.getItem("fh-inventory.worn") === "open"; } catch (_) {}
+function paintWorn() {
+  $("#wornFold").setAttribute("aria-expanded", String(wornOpen));
+  $("#wornDrawer").classList.toggle("open", wornOpen);
+}
+$("#wornFold").onclick = () => {
+  wornOpen = !wornOpen; paintWorn();
+  try { localStorage.setItem("fh-inventory.worn", wornOpen ? "open" : "closed"); } catch (_) {}
+};
+paintWorn();
 let hoodUp = false;
-const paintHood = () => { const b = $("#hoodBtn"); b.textContent = hoodUp ? "Hood: up" : "Hood: down"; b.classList.toggle("up", hoodUp); };
+const paintHood = () => { const b = $("#hoodBtn"), t = hoodUp ? "Hood: up" : "Hood: down"; b.title = t; b.setAttribute("aria-label", t); b.classList.toggle("up", hoodUp); };
 $("#hoodBtn").onclick = () => send("hood", { up: !hoodUp });
 window.addEventListener("hoodState", (e) => {
   const d = e.detail || {};
@@ -517,15 +802,16 @@ if (location.hash === "#demo") {
     it({ key: "c:apple:{}", slot: 1, name: "apple", label: "Apple", amount: 7, usable: true, category: "Food", weight: 1.05 }),
     it({ key: "n:Edurus:", slot: 2, name: "Edurus", itemId: "Edurus", label: "Edurus", amount: 3, usable: true, category: "Potion" }),
     it({ key: "n:Head_034_Basic:a", slot: 3, name: "Head_034_Basic", itemId: "Head_034_Basic", label: "Head 034 Basic", amount: 1, gearType: "Head", kind: "gear" }),
+    it({ key: "n:BroomHouse:", slot: 5, source: "native", name: "BroomHouse", itemId: "BroomHouse", label: "House Broom", amount: 1, category: "Broom" }),
     it({ key: "c:wand:{}", slot: 4, source: "custom", name: "wand", label: "Wand", amount: 1, category: "Wands", description: "Holly wood, 11 inches, phoenix feather core." }),
     it({ key: "c:x:{}", slot: 9, name: "evil", label: '<img src=x onerror="window.__xss=1">', description: "<scr" + "ipt>window.__xss=2</scr" + "ipt>", amount: 2 }),
   ];
   const detail = {
     title: 'Brian "Frost" <b>', slots: 40, hotbar: 0, weight: 3.4, maxWeight: 60, coins: { amount: 1250, icon: "" }, focus: 7, gender: "male", house: "Slytherin",
-    gearSlots: ["Head", "Face", "Neck", "Back", "Hand", "Outfit"], equipment: { Neck: it({ key: "n:Neck_043_Basic:b", slot: 0, name: "Neck_043_Basic", itemId: "Neck_043_Basic", label: "Neck 043 Basic", amount: 1, gearType: "Neck", equipped: true }) },
+    gearSlots: ["Head", "Face", "Neck", "Back", "Hand", "Outfit", "Broom"], equipment: { Neck: it({ key: "n:Neck_043_Basic:b", slot: 0, name: "Neck_043_Basic", itemId: "Neck_043_Basic", label: "Neck 043 Basic", amount: 1, gearType: "Neck", equipped: true }) },
     items, nearby: [{ id: 7, name: "Hermione Granger", distance: 180 }, { id: 9, name: "<i>Ron</i>", distance: 260 }],
     ground: { id: 1, items: [it({ key: "g:1:0", slot: 1, name: "bread", label: "Loaf of Bread", amount: 2 })] },
-    stash: location.search.includes("stash") ? { name: "home", label: "Frost House", slots: 150, items: [it({ key: "s:1", slot: 1, name: "bread", label: "Loaf of Bread", amount: 6 })] } : null,
+    stash: location.search.includes("stash") ? { name: "home", label: "Frost House", shared: false, slots: 150, items: [it({ key: "s:1", slot: 1, name: "bread", label: "Loaf of Bread", amount: 6 })] } : null,
   };
   window.dispatchEvent(new CustomEvent("model", { detail }));
 }

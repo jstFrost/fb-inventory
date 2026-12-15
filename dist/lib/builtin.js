@@ -139,16 +139,21 @@ module.exports = function createBuiltin(ctx) {
   async function dressed(player) { return need(player).r.dressed; }
   function setDressed(player) { const { key, r } = need(player); r.dressed = true; save(key); }
 
-  // ---- stashes (per owner, same file as the bag: a custom item moves in a single write)
+  // ---- stashes
+  // A private stash lives in its owner's file, with the bag: a custom item moves in a single write.
+  // A shared (group) stash lives in one file for everyone, _shared.json ("_" is never an owner key).
+  const SHARED = "_shared";
   const entries = (r, point) => (Array.isArray(r.stashes.get(point)) ? r.stashes.get(point) : []);
+  const holder = (player, shared) => (shared ? { key: SHARED, r: record(SHARED) } : need(player));
   function view(e) {
     const base = e.native
       ? { source: "native", name: e.native.itemId, itemId: e.native.itemId, variation: e.native.variation || "", ...native.describe(e.native.itemId) }
       : (() => { const d = getItem(e.name) || {}; return { source: "custom", name: e.name, itemId: d.nativeIcon || null, variation: "", label: d.label || e.name, description: d.description || "", icon: d.icon || "", category: d.category || "", kind: d.kind || "item" }; })();
     return { ...base, slot: e.slot, amount: e.amount, metadata: e.metadata || {} };
   }
-  async function stashView(player, point) {
-    const { r } = need(player);
+  async function stashView(player, point, shared) {
+    need(player);
+    const { r } = holder(player, shared);
     return { items: entries(r, point).map(view) };
   }
   const sameEntry = (e, stack) => (stack.kind === "custom"
@@ -169,16 +174,20 @@ module.exports = function createBuiltin(ctx) {
       : { slot, amount: stack.amount, native: { itemId: stack.itemId, variation: stack.variation || "", identified: stack.identified === true, stats: stack.stats || null, appearanceOverride: stack.appearanceOverride || "", gearType: stack.gearType || null } });
     return next;
   }
-  async function deposit(player, point, stack, toSlot) {
+  async function deposit(player, point, stack, toSlot, shared) {
     const { key, r } = need(player);
-    const nextStash = placeIn(entries(r, point), stack, toSlot);   // throws before anything is taken
+    const box = holder(player, shared);
+    const nextStash = placeIn(entries(box.r, point), stack, toSlot);   // throws before anything is taken
     if (stack.kind === "custom") r.custom = withRemoved(r.custom, stack.name, stack.amount, stack.metadata);
     else await native.take(player, stack);
-    r.stashes.set(point, nextStash);
+    box.r.stashes.set(point, nextStash);
     save(key);
+    if (box.key !== key) save(box.key);
   }
-  async function withdraw(player, point, slot, amount) {
-    const { key, r } = need(player);
+  async function withdraw(player, point, slot, amount, shared) {
+    const { key } = need(player);
+    const box = holder(player, shared);
+    const r = box.r;
     const entry = entries(r, point).find((e) => e.slot === slot);
     if (!entry) throw new Error("Item not found in the stash.");
     const n = amount == null ? entry.amount : amount;
@@ -187,6 +196,7 @@ module.exports = function createBuiltin(ctx) {
     else await add(player, entry.name, n, entry.metadata);
     r.stashes.set(point, entries(r, point).map((e) => (e.slot === slot ? { ...e, amount: e.amount - n } : e)).filter((e) => e.amount > 0));
     save(key);
+    if (box.key !== key) save(box.key);
     return { name: entry.native ? entry.native.itemId : entry.name, metadata: entry.metadata || {}, amount: n, native: Boolean(entry.native) };
   }
 

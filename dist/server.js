@@ -215,6 +215,22 @@ const WAND_SLOT = 1000;
 const isWand = (item) => item.source === "custom" && item.name === "wand";
 const lastWand = new Map(); // playerId -> what the slot held when it was last read
 const inWandSlot = (entry, key) => (entry.map.get(key) || []).some((p) => p[0] === WAND_SLOT);
+
+// ---- the broom slot
+// Same idea for the game's brooms: they stay in the game's inventory, the layout says which one is in the slot,
+// and the client lets only that one be flown (fh-inventory:broom).
+const BROOM_SLOT = 1001;
+const isBroom = (item) => item.source === "native" && !item.gearType && /^broom/i.test(item.itemId || "");
+const lastBroom = new Map(); // playerId -> the broom the client was last told about
+// The two slots that are ours rather than the game's: equipment name -> place in the layout and what fits there.
+const OWN_SLOTS = { wand: { at: WAND_SLOT, name: "Wand", fits: isWand }, broom: { at: BROOM_SLOT, name: "Broom", fits: isBroom } };
+const inOwnSlot = (entry, key, at) => (entry.map.get(key) || []).some((p) => p[0] === at);
+function toldBroom(player, item, force) {
+  const itemId = item ? item.itemId : null;
+  if (!force && lastBroom.get(player.id) === itemId) return;
+  lastBroom.set(player.id, itemId);
+  send(player, "fh-inventory:broom", { itemId });
+}
 function toldWand(player, owner, item) {
   const metadata = item ? item.metadata || {} : null;
   const state = `${owner}:${JSON.stringify(metadata)}`;
@@ -256,14 +272,15 @@ async function bagOf(player) {
     if (sum < item.amount) { if (parts.length) parts[0][1] += item.amount - sum; else parts.push([null, item.amount]); }
     next.set(key, parts);
   }
-  // One wand is in the slot: its place in the list is WAND_SLOT, outside the bag.
-  const wornKey = [...groups].find(([key, item]) => isWand(item) && inWandSlot(entry, key));
-  if (wornKey) {
+  // One wand and one broom may be in their slots: their place in the list (WAND_SLOT, BROOM_SLOT) is outside the bag.
+  for (const own of Object.values(OWN_SLOTS)) {
+    const wornKey = [...groups].find(([key, item]) => own.fits(item) && inOwnSlot(entry, key, own.at));
+    if (!wornKey) continue;
     const [key, item] = wornKey;
     const rest = (next.get(key) || []).map((p) => [...p]);
     const spare = rest.reduce((t, p) => t + p[1], 0) - (item.amount - 1);
     for (let i = rest.length - 1, extra = spare; i >= 0 && extra > 0; i--) { const take = Math.min(extra, rest[i][1]); rest[i][1] -= take; extra -= take; }
-    next.set(key, [[WAND_SLOT, 1], ...rest.filter((p) => p[1] > 0)]);
+    next.set(key, [[own.at, 1], ...rest.filter((p) => p[1] > 0)]);
   }
   let free = 1;
   for (const parts of next.values()) for (const part of parts) {
@@ -277,9 +294,11 @@ async function bagOf(player) {
   const bag = [];
   for (const [key, item] of groups) for (const [slot, amount] of next.get(key)) {
     if (slot === WAND_SLOT) { equipment.Wand = { ...item, slot: 0, amount: 1 }; continue; }
+    if (slot === BROOM_SLOT) { equipment.Broom = { ...item, slot: 0, amount: 1 }; continue; }
     bag.push({ ...item, slot, amount, total: item.amount, weight: item.amount ? (item.weight * amount) / item.amount : 0 });
   }
   toldWand(player, ownerOf(player).key, equipment.Wand);
+  toldBroom(player, equipment.Broom);
   const weight = [...groups.values()].reduce((t, i) => t + i.weight, 0);
   return { bag, equipment, weight, maxWeight: custom.maxWeight, slots: bag.reduce((m, i) => Math.max(m, i.slot), SLOTS) };
 }
@@ -310,8 +329,11 @@ async function stashModel(player) {
   const name = stashOpen.get(player.id);
   const point = name && points().find((p) => p.name === name);
   if (!point) { stashOpen.delete(player.id); return null; }
-  const view = await store.stashView(player, point.name);
-  return { name: point.name, label: point.label || point.name, slots: STASH_SLOTS, items: view.items.map((e) => publicItem({ ...e, key: `s:${e.slot}`, gearType: e.kind === "gear" ? gearTypeOf(e.itemId) : null, usable: false })) };
+  // A point without a group keeps its own contents for each character (private); a group point is one stash for
+  // the whole group (shared). The page titles it either way.
+  const shared = isShared(point);
+  const view = await store.stashView(player, point.name, shared);
+  return { name: point.name, label: point.label || point.name, shared, slots: STASH_SLOTS, items: view.items.map((e) => publicItem({ ...e, key: `s:${e.slot}`, gearType: e.kind === "gear" ? gearTypeOf(e.itemId) : null, usable: false })) };
 }
 async function buildModel(player) {
   const m = await bagOf(player);
@@ -321,7 +343,7 @@ async function buildModel(player) {
   return {
     title: nameOf(player), slots: m.slots, hotbar: HOTBAR, weight: m.weight, maxWeight: m.maxWeight,
     coins: coin ? { amount: coin.count, icon: "" } : null, gender: bodyOf(player), house: houseOf(player),
-    gearSlots: GEAR_TYPES, equipment, items: m.bag.map(publicItem),
+    gearSlots: [...GEAR_TYPES, "Broom"], equipment, items: m.bag.map(publicItem),
     nearby: nearbyList(player), focus: focusOf.get(player.id) || null,
     ground: stashOpen.has(player.id) ? null : groundModel(player),
     stash: stashOpen.has(player.id) ? await stashModel(player) : null,
@@ -364,9 +386,16 @@ function open(player, focus) {
   if (focus != null) focusOf.set(player.id, focus);
   stashOpen.delete(player.id);
   const point = stashPointAt(player);
-  if (point) stashOpen.set(player.id, point.name);
   openFor.add(player.id);
-  lock([playerKey(player)], () => push(player, true)).catch((error) => {
+  lock([playerKey(player)], async () => {
+    // A group stash opens only for its group; anyone else gets their bag and the ground, as away from a stash.
+    // A shared stash is used by one member at a time: the next one gets their bag and is told why.
+    if (point && await mayOpen(player, point)) {
+      if (usedByAnother(player, point)) toast(player, "error", "This stash is in use by someone else.");
+      else stashOpen.set(player.id, point.name);
+    }
+    await push(player, true);
+  }).catch((error) => {
     closeState(player.id);
     logger.warn(`Inventory unavailable for #${player.id}: ${messageOf(error)}`);
     toast(player, "error", messageOf(error));
@@ -488,40 +517,44 @@ const gearSlotName = (player, wanted) => {
   try { slots = (player.gear && player.gear.slots()) || []; } catch (_) {}
   return slots.find((s) => lower(s) === lower(wanted)) || null;
 };
-// Puts one unit of the stack at `from` in the slot; a wand already there takes its place in the bag.
-async function intoWandSlot(player, key, from) {
+// Puts one unit of the stack at `from` in one of our slots; what was there takes its place in the bag.
+async function intoOwnSlot(player, key, from, at) {
   const entry = layouts.get(player.id);
   const part = partAt(entry.map, key, from);
   if (!part) throw new Error("Item not found.");
-  const held = [...entry.map.keys()].find((k) => inWandSlot(entry, k));
-  if (held === key) return; // the same wand is already there
+  const held = [...entry.map.keys()].find((k) => inOwnSlot(entry, k, at));
+  if (held === key) return; // the same one is already there
   part[1] -= 1;
   dropEmpty(entry.map, key);
   if (held) {
     const back = keyAt(entry.map, from) ? firstFree(entry.map) : from;
-    partAt(entry.map, held, WAND_SLOT)[0] = back || from;
+    partAt(entry.map, held, at)[0] = back || from;
   }
   if (!entry.map.has(key)) entry.map.set(key, []);
-  entry.map.get(key).push([WAND_SLOT, 1]);
+  entry.map.get(key).push([at, 1]);
   saveLayout(player, entry);
   await bagOf(player);
 }
-async function outOfWandSlot(player, to) {
+async function outOfOwnSlot(player, to, at) {
   await bagOf(player);
   const entry = layouts.get(player.id);
-  const key = [...entry.map.keys()].find((k) => inWandSlot(entry, k));
+  const key = [...entry.map.keys()].find((k) => inOwnSlot(entry, k, at));
   if (!key) return;
   const slot = to !== null && !keyAt(entry.map, to) ? to : firstFree(entry.map);
   if (!slot) throw new Error("No free slots.");
-  partAt(entry.map, key, WAND_SLOT)[0] = slot;
+  partAt(entry.map, key, at)[0] = slot;
   saveLayout(player, entry);
   await bagOf(player);
 }
+const intoWandSlot = (player, key, from) => intoOwnSlot(player, key, from, WAND_SLOT);
+// Which of our slots an equip request is about: the item's own, or the slot it was dropped on.
+const ownSlotFor = (item, slot) => Object.values(OWN_SLOTS).find((own) => own.fits(item) || lower(slot) === lower(own.name)) || null;
 onClient("equip", (player, req) => act(player, null, async () => {
   const { m, item } = await pick(player, req);
-  if (isWand(item) || lower(req.slot) === "wand") {
-    if (!isWand(item) || (req.slot && lower(req.slot) !== "wand")) throw new Error("This item does not go in that slot.");
-    await intoWandSlot(player, item.key, item.slot);
+  const own = ownSlotFor(item, req.slot);
+  if (own) {
+    if (!own.fits(item) || (req.slot && lower(req.slot) !== lower(own.name))) throw new Error("This item does not go in that slot.");
+    await intoOwnSlot(player, item.key, item.slot, own.at);
     return refresh(player, 0);
   }
   if (!item.gearType) throw new Error("This is not a piece of clothing.");
@@ -534,7 +567,8 @@ onClient("equip", (player, req) => act(player, null, async () => {
   refresh(player, 0); setTimeout(() => refresh(player, 0), 500);
 }));
 onClient("unequip", (player, req) => act(player, null, async () => {
-  if (lower(req.slot) === "wand") { await outOfWandSlot(player, intIn(req.to, 1, SLOTS)); return refresh(player, 0); }
+  const own = OWN_SLOTS[lower(req.slot)];
+  if (own) { await outOfOwnSlot(player, intIn(req.to, 1, SLOTS), own.at); return refresh(player, 0); }
   const slot = gearSlotName(player, text(req.slot, 20));
   if (!slot) throw new Error("Invalid slot.");
   const worn = (await bagOf(player)).equipment[GEAR_TYPES.find((t) => lower(t) === lower(slot))];
@@ -755,29 +789,64 @@ function stashPointAt(player) {
     return dist(pos, p) <= (Number(p.radius) || Number(config.stashRadius) || 200);
   }) || null;
 }
-function requireStash(player) {
+// ---- group stashes
+// A point with "group" (an hmp-core group key: house:slytherin, job:police...) and an optional "minimumGrade" is
+// one stash shared by that group. Groups come from hmp-core (hmp-houses and hmp-jobs project theirs there);
+// without hmp-core nobody can open a group stash.
+const groupOf = (point) => (point && typeof point.group === "string" && point.group.trim() ? lower(point.group.trim()) : "");
+const isShared = (point) => Boolean(groupOf(point));
+async function mayOpen(player, point) {
+  const group = groupOf(point);
+  if (!group) return true;
+  const core = soft("hmp-core");
+  if (!core || !core.groups || typeof core.groups.has !== "function") return false;
+  try { return Boolean(await core.groups.has(player, group, Number(point.minimumGrade) || 0)); } catch (_) { return false; }
+}
+// A shared stash is also locked by its own key, so two members never change it at once.
+function stashKeys(player) {
+  const name = stashOpen.get(player.id);
+  const point = name && points().find((p) => p.name === name);
+  return point && isShared(point) ? [playerKey(player), `stash:${point.name}`] : null;
+}
+// Who else has this shared stash open. It stays theirs while their inventory is open next to it; someone who has
+// left, closed it or walked away no longer holds it.
+function usedByAnother(player, point) {
+  if (!isShared(point)) return false;
+  for (const [id, name] of [...stashOpen]) {
+    if (id === player.id || name !== point.name) continue;
+    const other = playerById(id);
+    const here = other && openFor.has(id) ? stashPointAt(other) : null;
+    if (here && here.name === point.name) return true;
+    stashOpen.delete(id);
+  }
+  return false;
+}
+async function requireStash(player) {
   const name = stashOpen.get(player.id);
   const here = stashPointAt(player);
   if (!name || !here || here.name !== name) { stashOpen.delete(player.id); throw new Error("You are too far from the stash."); }
-  return name;
+  if (!(await mayOpen(player, here))) { stashOpen.delete(player.id); throw new Error("This stash is not yours to open."); }
+  return here;
 }
-onClient("deposit", (player, req) => act(player, null, async () => {
-  const name = requireStash(player);
+onClient("deposit", (player, req) => act(player, stashKeys(player), async () => {
+  const point = await requireStash(player);
+  const name = point.name, shared = isShared(point);
   const { item } = await pick(player, req);
   const amount = amountOf(req, item.amount);
   checkTransferable(player, item, amount);
   const to = req.to === undefined || req.to === null ? null : intIn(req.to, 1, STASH_SLOTS);
   if (req.to !== undefined && req.to !== null && to === null) throw new Error("Invalid slot.");
-  await allowed("deposit", { player, stash: name, item: publicItem(item), amount });
-  await store.deposit(player, name, stackFrom(item, amount), to);
+  await allowed("deposit", { player, stash: name, shared, group: groupOf(point) || null, item: publicItem(item), amount });
+  await store.deposit(player, name, stackFrom(item, amount), to, shared);
   takeFromSlot(player, item, amount);
-  logger.info(`stash '${name}' #${player.id}: stored ${item.name} x${amount}`);
+  logger.info(`stash '${name}'${shared ? ` (${groupOf(point)})` : ""} #${player.id}: stored ${item.name} x${amount}`);
   refresh(player, 0);
 }));
-onClient("withdraw", (player, req) => act(player, null, async () => {
-  const name = requireStash(player);
+onClient("withdraw", (player, req) => act(player, stashKeys(player), async () => {
+  const point = await requireStash(player);
+  const name = point.name, shared = isShared(point);
   const from = intIn(req.from, 1, STASH_SLOTS);
-  const entry = from === null ? null : (await store.stashView(player, name)).items.find((e) => e.slot === from);
+  const entry = from === null ? null : (await store.stashView(player, name, shared)).items.find((e) => e.slot === from);
   if (!entry) throw new Error("Item not found in the stash.");
   const amount = amountOf(req, entry.amount);
   await bagOf(player);
@@ -785,8 +854,8 @@ onClient("withdraw", (player, req) => act(player, null, async () => {
   const to = intIn(req.to, 1, SLOTS);
   const bagKey = entry.source === "custom" ? `c:${entry.name}:${JSON.stringify(entry.metadata || {})}` : `n:${entry.itemId}:${entry.variation || ""}`;
   if (to !== null) { const other = keyAt(layout.map, to); if (other && other !== bagKey) throw new Error("That bag slot is taken."); }
-  await allowed("withdraw", { player, stash: name, item: { ...entry }, amount });
-  await store.withdraw(player, name, from, amount);
+  await allowed("withdraw", { player, stash: name, shared, group: groupOf(point) || null, item: { ...entry }, amount });
+  await store.withdraw(player, name, from, amount, shared);
   if (to !== null) {
     const parts = layout.map.get(bagKey) || [];
     const here = parts.find((p) => p[0] === to);
@@ -794,7 +863,7 @@ onClient("withdraw", (player, req) => act(player, null, async () => {
     layout.map.set(bagKey, parts);
     saveLayout(player, layout);
   }
-  logger.info(`stash '${name}' #${player.id}: withdrew ${entry.name} x${amount}`);
+  logger.info(`stash '${name}'${shared ? ` (${groupOf(point)})` : ""} #${player.id}: withdrew ${entry.name} x${amount}`);
   refresh(player, 0);
 }));
 
@@ -811,7 +880,7 @@ function registerStashPoints() {
   if (interact && interact.register) for (const p of points()) {
     try {
       stashPrompts.push(interact.register({
-        id: `hrp-deposito.${p.name}`, resource: "fh-inventory", label: "Stash", description: p.label || "Your personal stash",
+        id: `hrp-deposito.${p.name}`, resource: "fh-inventory", label: "Stash", description: p.label || (isShared(p) ? "Shared stash" : "Your personal stash"),
         position: { x: p.x, y: p.y, z: p.z }, ...(p.areaId ? { areaId: p.areaId } : {}),
         radius: Number(p.radius) || Number(config.stashRadius) || 200, requirements: { character: true },
         handler: ({ player }) => open(player),
@@ -841,7 +910,7 @@ async function stashCommand(player, cmd, args) {
   }
   if (cmd === "stashes" || !args.length) {
     if (!points().length) return reply("No stash points. Create one with /stashpoint add <name>");
-    for (const p of points()) reply(`${p.name}${p.label ? ` (${p.label})` : ""}: x=${p.x} y=${p.y} z=${p.z} radius=${p.radius || config.stashRadius}cm${p.areaId ? ` area=${p.areaId}` : ""}`);
+    for (const p of points()) reply(`${p.name}${p.label ? ` (${p.label})` : ""} ${isShared(p) ? `[shared: ${groupOf(p)}${Number(p.minimumGrade) ? ` grade ${Number(p.minimumGrade)}+` : ""}]` : "[private]"}: x=${p.x} y=${p.y} z=${p.z} radius=${p.radius || config.stashRadius}cm${p.areaId ? ` area=${p.areaId}` : ""}`);
     return;
   }
   const action = lower(args[0]);
@@ -853,8 +922,11 @@ async function stashCommand(player, cmd, args) {
     const radius = clampInt(Number(args[2]) || config.stashRadius, 100, 2000, 200);
     const label = args.slice(Number(args[2]) ? 3 : 2).join(" ").trim().slice(0, 60);
     const location = locationOf(player);
-    const point = { name, ...(label ? { label } : {}), x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z), radius, ...(location && location.areaId ? { areaId: location.areaId } : {}) };
     const i = stashFile.points.findIndex((p) => p.name === name);
+    // Moving a point keeps who it belongs to.
+    const old = i >= 0 ? stashFile.points[i] : {};
+    const point = { name, ...(label ? { label } : old.label ? { label: old.label } : {}), x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z), radius, ...(location && location.areaId ? { areaId: location.areaId } : {}),
+      ...(isShared(old) ? { group: groupOf(old), ...(Number(old.minimumGrade) ? { minimumGrade: Number(old.minimumGrade) } : {}) } : {}) };
     if (i >= 0) stashFile.points[i] = point; else stashFile.points.push(point);
     files.write(POINTS_FILE, stashFile, true);
     registerStashPoints();
@@ -869,7 +941,27 @@ async function stashCommand(player, cmd, args) {
     registerStashPoints();
     return reply(`Stash point '${name}' removed (what players stored stays saved).`);
   }
-  reply("Usage: /stashpoint add <name> [radius] [label] | /stashpoint remove <name> | /stashes");
+  if (action === "group") {
+    // /stashpoint group <name> <group key> [minimum grade]   |   /stashpoint group <name> none
+    const point = stashFile.points.find((p) => p.name === name);
+    if (!point) return reply(`No stash point named '${name}'.`);
+    const group = lower(args[2] || "").trim().replace(/[^a-z0-9_:.-]/g, "").slice(0, 64);
+    if (!group) return reply("Usage: /stashpoint group <name> <group, e.g. house:slytherin or job:police> [minimum grade] | /stashpoint group <name> none");
+    if (group === "none" || group === "private") { delete point.group; delete point.minimumGrade; }
+    else {
+      point.group = group;
+      const grade = clampInt(Number(args[3]) || 0, 0, 1000, 0);
+      if (grade) point.minimumGrade = grade; else delete point.minimumGrade;
+    }
+    files.write(POINTS_FILE, stashFile, true);
+    registerStashPoints();
+    for (const [id, n] of [...stashOpen]) if (n === name) { const p = playerById(id); stashOpen.delete(id); if (p) refresh(p, 0, true); }
+    logger.info(`Stash point '${name}' ${isShared(point) ? `shared with ${point.group}` : "made private"} by #${player.id}`);
+    return reply(isShared(point)
+      ? `Stash point '${name}' is now one stash shared by ${point.group}${point.minimumGrade ? ` (grade ${point.minimumGrade} and up)` : ""}.`
+      : `Stash point '${name}' is private again: every character has their own contents there.`);
+  }
+  reply("Usage: /stashpoint add <name> [radius] [label] | /stashpoint group <name> <group|none> [grade] | /stashpoint remove <name> | /stashes");
 }
 
 async function giveCommand(player, args) {
@@ -1143,6 +1235,7 @@ function forget(player, leaving) {
   if (key) keep(player, leaving);
   closeState(player.id);
   lastWand.delete(player.id);
+  lastBroom.delete(player.id);
   layouts.delete(player.id);
   clearTimeout(dressTimers.get(player.id));
   clearTimeout(pendingSend.get(player.id));
@@ -1163,6 +1256,9 @@ Events.on("playerDisconnect", (player) => {
 Events.on("worldReady", (player) => { broadcastDrops(player); announceStashes(player); });
 onClient("hello", (player) => {
   send(player, "fh-inventory:config", { hotbar: HOTBAR });
+  // The client starts out grounded: tell it which broom may fly (none without a character).
+  if (ownerOf(player)) lock([playerKey(player)], async () => toldBroom(player, (await bagOf(player)).equipment.Broom, true)).catch(() => {});
+  else toldBroom(player, null, true);
   broadcastDrops(player);
   announceStashes(player);
 });

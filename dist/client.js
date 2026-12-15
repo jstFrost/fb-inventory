@@ -184,5 +184,35 @@
     }, START_MS);
   });
 
+  // Brooms: only the broom in the inventory's broom slot can be flown. The server says which one (null: none).
+  // Until it has said anything nothing is held back. Another broom is put back in the game's storage; a rider on a
+  // broom that may not fly is landed (the normal way first, then at once).
+  let flyable;          // undefined until the server speaks, then an item id or null
+  let landingSince = 0, warned = 0;
+  const same = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+  function ground() {
+    if (!landingSince) landingSince = Date.now();
+    try { if (Date.now() - landingSince < 2500) Broom.dismount(true); else Broom.dismount(); } catch (_) {}
+    if (Date.now() - warned > 5000) { warned = Date.now(); Game.notify("[inventory] Put a broom in your broom slot to fly."); }
+  }
+  function checkBroom() {
+    if (flyable === undefined) return;
+    try {
+      const mounted = Broom.isMounted() === true;
+      const held = Broom.inventory();
+      const active = held ? held.equippedId : null;
+      if (!mounted) landingSince = 0;
+      if (!flyable) {
+        if (mounted) return ground();
+        if (active) Broom.unequip();
+      } else if (held && !same(active, flyable)) {
+        if (mounted) return ground();
+        Broom.equip(flyable);
+      }
+    } catch (_) {}
+  }
+  Events.on("fh-inventory:broom", (raw) => { flyable = parse(raw).itemId || null; checkBroom(); });
+  setInterval(checkBroom, 700);
+
   console.info("[fh-inventory] F2 = inventory");
 })();

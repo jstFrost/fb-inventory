@@ -86,16 +86,17 @@ module.exports = function createHrp(ctx) {
   const setDressed = (player) => { Promise.resolve(meta().setCharacter(need(player).charId, DRESSED_KEY, true)).catch((e) => logger.warn(`Flag not saved: ${messageOf(e)}`)); };
 
   // Same container keys as the earlier versions, so what players already stored is still there.
-  async function container(player, point) {
+  // A shared (group) stash is one container for everyone: hrp-baule:shared:<point>.
+  async function container(player, point, shared) {
     const o = need(player);
-    const key = `hrp-baule:${Number(o.charId)}:${lower(point)}`;
-    await api().containers.create({ key, label: `Stash ${point}`, slots: STASH_SLOTS, maxWeight: 0, metadata: { kind: "hrp-baule", characterId: o.charId, point } });
+    const key = shared ? `hrp-baule:shared:${lower(point)}` : `hrp-baule:${Number(o.charId)}:${lower(point)}`;
+    await api().containers.create({ key, label: `Stash ${point}`, slots: STASH_SLOTS, maxWeight: 0, metadata: shared ? { kind: "hrp-baule", shared: true, point } : { kind: "hrp-baule", characterId: o.charId, point } });
     const stash = await api().containers.get(key);
     if (!stash) throw new Error("The stash is not available.");
     return stash;
   }
-  async function stashView(player, point) {
-    const stash = await container(player, point);
+  async function stashView(player, point, shared) {
+    const stash = await container(player, point, shared);
     return {
       items: stash.items.map((e) => {
         const def = getItem(e.name) || {};
@@ -104,9 +105,9 @@ module.exports = function createHrp(ctx) {
       }),
     };
   }
-  async function deposit(player, point, stack, toSlot) {
+  async function deposit(player, point, stack, toSlot, shared) {
     if (stack.kind !== "custom") throw new Error("Native game items cannot be stored here.");
-    const stash = await container(player, point);
+    const stash = await container(player, point, shared);
     // The page shows one amount for an item that may sit in several of hrp-inventario's slots: move slot by slot.
     const same = (await custom(player)).rows.filter((r) => r.name === stack.name && JSON.stringify(r.metadata) === JSON.stringify(stack.metadata || {}));
     if (same.reduce((t, r) => t + r.amount, 0) < stack.amount) throw new Error("You do not have enough of that.");
@@ -118,8 +119,8 @@ module.exports = function createHrp(ctx) {
       left -= amount;
     }
   }
-  async function withdraw(player, point, slot, amount) {
-    const stash = await container(player, point);
+  async function withdraw(player, point, slot, amount, shared) {
+    const stash = await container(player, point, shared);
     const entry = stash.items.find((e) => e.slot === slot);
     if (!entry) throw new Error("Item not found in the stash.");
     const n = amount == null ? entry.amount : amount;
